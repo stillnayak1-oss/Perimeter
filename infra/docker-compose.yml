@@ -1,0 +1,107 @@
+services:
+  postgres:
+    image: postgis/postgis:16-3.4
+    container_name: perimeter-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: perimeter
+      POSTGRES_PASSWORD: perimeter_dev_password
+      POSTGRES_DB: perimeter
+    ports:
+      - '5432:5432'
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U perimeter -d perimeter']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: perimeter-redis
+    restart: unless-stopped
+    command: ['redis-server', '--appendonly', 'yes']
+    ports:
+      - '6379:6379'
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  minio:
+    image: minio/minio:latest
+    container_name: perimeter-minio
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
+    ports:
+      - '9000:9000'
+      - '9001:9001'
+    volumes:
+      - miniodata:/data
+    healthcheck:
+      test: ['CMD', 'mc', 'ready', 'local']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  minio-init:
+    image: minio/mc:latest
+    depends_on:
+      minio:
+        condition: service_healthy
+    entrypoint: >
+      /bin/sh -c "
+      mc alias set local http://minio:9000 minioadmin minioadmin &&
+      mc mb -p local/perimeter-media || true &&
+      mc anonymous set download local/perimeter-media || true
+      "
+
+  api:
+    build:
+      context: ..
+      dockerfile: infra/Dockerfile.api
+      target: dev
+    container_name: perimeter-api
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    environment:
+      NODE_ENV: development
+      PORT: 4000
+      HOST: 0.0.0.0
+      DATABASE_URL: postgresql://perimeter:perimeter_dev_password@postgres:5432/perimeter?schema=public&connection_limit=20
+      DIRECT_DATABASE_URL: postgresql://perimeter:perimeter_dev_password@postgres:5432/perimeter?schema=public
+      REDIS_URL: redis://redis:6379
+      JWT_ACCESS_SECRET: dev_access_secret_change_me_at_least_32_characters_long
+      JWT_REFRESH_SECRET: dev_refresh_secret_change_me_at_least_32_characters_long
+      S3_ENDPOINT: http://minio:9000
+      S3_PUBLIC_ENDPOINT: http://localhost:9000
+      S3_BUCKET: perimeter-media
+      S3_ACCESS_KEY_ID: minioadmin
+      S3_SECRET_ACCESS_KEY: minioadmin
+      S3_FORCE_PATH_STYLE: 'true'
+      CORS_ORIGINS: http://localhost:5173,http://localhost:4173,http://localhost:6006
+    ports:
+      - '4000:4000'
+    volumes:
+      - ..:/app
+      - /app/node_modules
+      - /app/apps/api/node_modules
+      - /app/packages/shared/node_modules
+
+volumes:
+  pgdata:
+  redisdata:
+  miniodata:

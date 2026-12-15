@@ -1,0 +1,20 @@
+export const queryKeys = {
+  config: ['config'] as const,
+  me: ['me'] as const,
+  settings: ['settings'] as const,
+  home: ['home'] as const,
+  activities: ['activities'] as const,
+  activity: (id: string) => ['activities', id] as const,
+  myTerritories: (status?: string) => ['territories', 'mine', status ?? 'all'] as const,
+  territory: (id: string) => ['territories', id] as const,
+  territoryHistory: (id: string) => ['territories', id, 'history'] as const,
+  territoryStats: (id: string) => ['territories', id, 'stats'] as const,
+  mapTerritories: (bbox: string, zoom: number) => ['map', 'territories', bbox, Math.round(zoom)] as const,
+  nearbyPlayers: (lat: number, lng: number) => ['map', 'nearby', lat.toFixed(2), lng.toFixed(2)] as const,
+  leaderboard: (scope: string, period: string, category: string) =>
+    ['leaderboard', scope, period, category] as const,
+  achievements: ['achievements'] as const,
+  notifications: ['notifications'] as const,
+  friends: ['friends'] as const,
+  playerProfile: (username: string) => ['users', username] as const,
+};

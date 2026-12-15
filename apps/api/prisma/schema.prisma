@@ -1,0 +1,463 @@
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["postgresqlExtensions"]
+}
+
+datasource db {
+  provider   = "postgresql"
+  url        = env("DATABASE_URL")
+  directUrl  = env("DIRECT_DATABASE_URL")
+  extensions = [postgis, pgcrypto, pg_trgm, citext]
+}
+
+enum ActivityType {
+  run
+  walk
+  ride
+}
+
+enum ActivityStatus {
+  recording
+  paused
+  finished
+  discarded
+  flagged
+}
+
+enum VisibilityLevel {
+  public
+  friends
+  private
+}
+
+enum LiveLocationMode {
+  off
+  friends
+  during_activity
+}
+
+enum TerritoryStatus {
+  active
+  protected
+  under_attack
+  decaying
+}
+
+enum TerritoryEventType {
+  created
+  expanded
+  shrunk
+  captured
+  defended
+  renamed
+  protected
+}
+
+enum CaptureState {
+  locked
+  available
+  in_progress
+  nearly_complete
+  captured
+  failed
+  expired
+}
+
+enum LeaderboardScope {
+  nearby
+  city
+  country
+  global
+}
+
+enum LeaderboardPeriod {
+  daily
+  weekly
+  monthly
+  season
+  all_time
+}
+
+enum LeaderboardCategory {
+  territory
+  distance
+  captures
+  activities
+}
+
+enum FriendshipStatus {
+  pending
+  accepted
+  declined
+  blocked
+}
+
+enum UnitsSystem {
+  metric
+  imperial
+}
+
+enum MapStylePreference {
+  tactical_dark
+  obsidian
+  satellite_hybrid
+}
+
+enum ThemePreference {
+  dark
+  system
+}
+
+enum DevicePlatform {
+  web
+  ios
+  android
+}
+
+model User {
+  id           String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  email        String    @unique @db.Citext
+  username     String    @unique @db.Citext
+  displayName  String    @map("display_name")
+  avatarUrl    String?   @map("avatar_url")
+  passwordHash String?   @map("password_hash")
+  level        Int       @default(1)
+  xp           Int       @default(0)
+  streakDays   Int       @default(0) @map("streak_days")
+  lastActiveAt DateTime? @map("last_active_at")
+  status       String    @default("active")
+  deletedAt    DateTime? @map("deleted_at")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+
+  oauthAccounts    OAuthAccount[]
+  sessions         Session[]
+  settings         UserSettings?
+  activities       Activity[]
+  territories      Territory[]
+  territoryEvents  TerritoryEvent[]
+  attacks          CaptureAttempt[] @relation("CaptureAttacker")
+  defenses         CaptureAttempt[] @relation("CaptureDefender")
+  achievements     UserAchievement[]
+  notifications    Notification[]
+  deviceTokens     DeviceToken[]
+  sentFriendships  Friendship[]     @relation("FriendshipRequester")
+  recvFriendships  Friendship[]     @relation("FriendshipAddressee")
+  reportsFiled     Report[]         @relation("Reporter")
+  reportsReceived  Report[]         @relation("TargetUser")
+  blocksInitiated  UserBlock[]      @relation("Blocker")
+  blocksReceived   UserBlock[]      @relation("Blocked")
+  passwordResets   PasswordReset[]
+  leaderboardSnaps LeaderboardSnapshot[]
+
+  @@map("users")
+}
+
+model OAuthAccount {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId         String   @map("user_id") @db.Uuid
+  provider       String
+  providerUserId String   @map("provider_user_id")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerUserId])
+  @@map("oauth_accounts")
+}
+
+model Session {
+  id               String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId           String    @map("user_id") @db.Uuid
+  refreshTokenHash String    @map("refresh_token_hash")
+  deviceId         String?   @map("device_id")
+  userAgent        String?   @map("user_agent")
+  ipHash           String?   @map("ip_hash")
+  expiresAt        DateTime  @map("expires_at")
+  revokedAt        DateTime? @map("revoked_at")
+  createdAt        DateTime  @default(now()) @map("created_at")
+  updatedAt        DateTime  @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("sessions")
+}
+
+model PasswordReset {
+  id        String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  tokenHash String    @unique @map("token_hash")
+  expiresAt DateTime  @map("expires_at")
+  usedAt    DateTime? @map("used_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("password_resets")
+}
+
+model UserSettings {
+  userId              String             @id @map("user_id") @db.Uuid
+  units               UnitsSystem        @default(metric)
+  mapStyle            MapStylePreference @default(tactical_dark) @map("map_style")
+  theme               ThemePreference    @default(dark)
+  reducedMotion       Boolean            @default(false) @map("reduced_motion")
+  notificationPrefs   Json               @default("{}") @map("notification_prefs")
+  profileVisibility   VisibilityLevel    @default(public) @map("profile_visibility")
+  territoryVisibility VisibilityLevel    @default(public) @map("territory_visibility")
+  activityVisibility  VisibilityLevel    @default(public) @map("activity_visibility")
+  liveLocationMode    LiveLocationMode   @default(during_activity) @map("live_location_mode")
+  createdAt           DateTime           @default(now()) @map("created_at")
+  updatedAt           DateTime           @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("user_settings")
+}
+
+model Friendship {
+  id          String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  requesterId String           @map("requester_id") @db.Uuid
+  addresseeId String           @map("addressee_id") @db.Uuid
+  status      FriendshipStatus @default(pending)
+  createdAt   DateTime         @default(now()) @map("created_at")
+  updatedAt   DateTime         @updatedAt @map("updated_at")
+
+  requester User @relation("FriendshipRequester", fields: [requesterId], references: [id], onDelete: Cascade)
+  addressee User @relation("FriendshipAddressee", fields: [addresseeId], references: [id], onDelete: Cascade)
+
+  @@unique([requesterId, addresseeId])
+  @@map("friendships")
+}
+
+model UserBlock {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  blockerId String   @map("blocker_id") @db.Uuid
+  blockedId String   @map("blocked_id") @db.Uuid
+  muted     Boolean  @default(false)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  blocker User @relation("Blocker", fields: [blockerId], references: [id], onDelete: Cascade)
+  blocked User @relation("Blocked", fields: [blockedId], references: [id], onDelete: Cascade)
+
+  @@unique([blockerId, blockedId])
+  @@map("user_blocks")
+}
+
+model Activity {
+  id               String                                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId           String                                @map("user_id") @db.Uuid
+  type             ActivityType                          @default(run)
+  status           ActivityStatus                        @default(recording)
+  startedAt        DateTime                              @default(now()) @map("started_at")
+  endedAt          DateTime?                             @map("ended_at")
+  distanceM        Float                                 @default(0) @map("distance_m")
+  durationS        Int                                   @default(0) @map("duration_s")
+  avgPaceSecPerKm  Float?                                @map("avg_pace_s_per_km")
+  avgSpeedMps      Float?                                @map("avg_speed_mps")
+  route            Unsupported("geometry(LineString,4326)")?
+  clientActivityId String                                @map("client_activity_id") @db.Uuid
+  visibility       VisibilityLevel                       @default(public)
+  isSynced         Boolean                               @default(true) @map("is_synced")
+  trustScore       Float                                 @default(1.0) @map("trust_score")
+  createdAt        DateTime                              @default(now()) @map("created_at")
+  updatedAt        DateTime                              @updatedAt @map("updated_at")
+
+  user            User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  territoryEvents TerritoryEvent[]
+  captureAttempts CaptureAttempt[]
+
+  @@unique([userId, clientActivityId])
+  @@index([userId, startedAt(sort: Desc)])
+  @@map("activities")
+}
+
+model Territory {
+  id             String                                   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  ownerId        String                                   @map("owner_id") @db.Uuid
+  name           String
+  geom           Unsupported("geometry(MultiPolygon,4326)")
+  areaM2         Decimal                                  @default(0) @map("area_m2") @db.Decimal(16, 2)
+  status         TerritoryStatus                          @default(active)
+  protectedUntil DateTime?                                @map("protected_until")
+  lastExpandedAt DateTime?                                @map("last_expanded_at")
+  centroid       Unsupported("geometry(Point,4326)")?
+  createdAt      DateTime                                 @default(now()) @map("created_at")
+  updatedAt      DateTime                                 @updatedAt @map("updated_at")
+
+  owner           User             @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  events          TerritoryEvent[]
+  captureAttempts CaptureAttempt[]
+
+  @@index([ownerId])
+  @@map("territories")
+}
+
+model TerritoryEvent {
+  id          String                                    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  territoryId String                                    @map("territory_id") @db.Uuid
+  actorId     String                                    @map("actor_id") @db.Uuid
+  type        TerritoryEventType
+  areaDeltaM2 Decimal                                   @default(0) @map("area_delta_m2") @db.Decimal(16, 2)
+  geomBefore  Unsupported("geometry(MultiPolygon,4326)")? @map("geom_before")
+  geomAfter   Unsupported("geometry(MultiPolygon,4326)")? @map("geom_after")
+  activityId  String?                                   @map("activity_id") @db.Uuid
+  createdAt   DateTime                                  @default(now()) @map("created_at")
+  updatedAt   DateTime                                  @updatedAt @map("updated_at")
+
+  territory Territory @relation(fields: [territoryId], references: [id], onDelete: Cascade)
+  actor     User      @relation(fields: [actorId], references: [id], onDelete: Cascade)
+  activity  Activity? @relation(fields: [activityId], references: [id], onDelete: SetNull)
+
+  @@index([territoryId, createdAt(sort: Desc)])
+  @@map("territory_events")
+}
+
+model CaptureAttempt {
+  id             String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  attackerId     String       @map("attacker_id") @db.Uuid
+  defenderId     String       @map("defender_id") @db.Uuid
+  territoryId    String       @map("territory_id") @db.Uuid
+  activityId     String       @map("activity_id") @db.Uuid
+  state          CaptureState @default(available)
+  progressPct    Float        @default(0) @map("progress_pct")
+  capturedAreaM2 Decimal      @default(0) @map("captured_area_m2") @db.Decimal(16, 2)
+  targetAreaM2   Decimal      @default(25000) @map("target_area_m2") @db.Decimal(16, 2)
+  startedAt      DateTime     @default(now()) @map("started_at")
+  resolvedAt     DateTime?    @map("resolved_at")
+  createdAt      DateTime     @default(now()) @map("created_at")
+  updatedAt      DateTime     @updatedAt @map("updated_at")
+
+  attacker  User      @relation("CaptureAttacker", fields: [attackerId], references: [id], onDelete: Cascade)
+  defender  User      @relation("CaptureDefender", fields: [defenderId], references: [id], onDelete: Cascade)
+  territory Territory @relation(fields: [territoryId], references: [id], onDelete: Cascade)
+  activity  Activity  @relation(fields: [activityId], references: [id], onDelete: Cascade)
+
+  @@index([territoryId, state])
+  @@index([activityId])
+  @@map("capture_attempts")
+}
+
+model LeaderboardSnapshot {
+  id         String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  scope      LeaderboardScope
+  period     LeaderboardPeriod
+  category   LeaderboardCategory
+  userId     String              @map("user_id") @db.Uuid
+  rank       Int
+  value      Float
+  computedAt DateTime            @default(now()) @map("computed_at")
+  createdAt  DateTime            @default(now()) @map("created_at")
+  updatedAt  DateTime            @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([scope, period, category, rank])
+  @@map("leaderboard_snapshots")
+}
+
+model Achievement {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  key         String   @unique
+  title       String
+  description String
+  rule        Json
+  icon        String
+  xpReward    Int      @map("xp_reward")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  userAchievements UserAchievement[]
+
+  @@map("achievements")
+}
+
+model UserAchievement {
+  userId        String    @map("user_id") @db.Uuid
+  achievementId String    @map("achievement_id") @db.Uuid
+  progress      Float     @default(0)
+  unlockedAt    DateTime? @map("unlocked_at")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+
+  user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  achievement Achievement @relation(fields: [achievementId], references: [id], onDelete: Cascade)
+
+  @@id([userId, achievementId])
+  @@map("user_achievements")
+}
+
+model Notification {
+  id        String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  type      String
+  title     String
+  body      String
+  data      Json      @default("{}")
+  readAt    DateTime? @map("read_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt(sort: Desc)])
+  @@map("notifications")
+}
+
+model DeviceToken {
+  id         String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId     String         @map("user_id") @db.Uuid
+  platform   DevicePlatform
+  token      String         @unique
+  lastSeenAt DateTime       @default(now()) @map("last_seen_at")
+  createdAt  DateTime       @default(now()) @map("created_at")
+  updatedAt  DateTime       @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("device_tokens")
+}
+
+model Season {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name      String
+  startsAt  DateTime @map("starts_at")
+  endsAt    DateTime @map("ends_at")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("seasons")
+}
+
+model Report {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  reporterId   String   @map("reporter_id") @db.Uuid
+  targetUserId String   @map("target_user_id") @db.Uuid
+  reason       String
+  status       String   @default("open")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  reporter   User @relation("Reporter", fields: [reporterId], references: [id], onDelete: Cascade)
+  targetUser User @relation("TargetUser", fields: [targetUserId], references: [id], onDelete: Cascade)
+
+  @@map("reports")
+}
+
+model AuditLog {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  actorId   String?  @map("actor_id") @db.Uuid
+  action    String
+  entity    String
+  entityId  String?  @map("entity_id")
+  meta      Json     @default("{}")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@index([actorId, createdAt(sort: Desc)])
+  @@map("audit_log")
+}

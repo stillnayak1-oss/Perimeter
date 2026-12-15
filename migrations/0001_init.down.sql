@@ -1,0 +1,36 @@
+-- Reversible down migration for 0001_init
+DROP TABLE IF EXISTS "audit_log" CASCADE;
+DROP TABLE IF EXISTS "reports" CASCADE;
+DROP TABLE IF EXISTS "seasons" CASCADE;
+DROP TABLE IF EXISTS "device_tokens" CASCADE;
+DROP TABLE IF EXISTS "notifications" CASCADE;
+DROP TABLE IF EXISTS "user_achievements" CASCADE;
+DROP TABLE IF EXISTS "achievements" CASCADE;
+DROP TABLE IF EXISTS "leaderboard_snapshots" CASCADE;
+DROP TABLE IF EXISTS "capture_attempts" CASCADE;
+DROP TABLE IF EXISTS "territory_events" CASCADE;
+DROP TABLE IF EXISTS "territories" CASCADE;
+DROP TABLE IF EXISTS "activities" CASCADE;
+DROP TABLE IF EXISTS "user_blocks" CASCADE;
+DROP TABLE IF EXISTS "friendships" CASCADE;
+DROP TABLE IF EXISTS "user_settings" CASCADE;
+DROP TABLE IF EXISTS "password_resets" CASCADE;
+DROP TABLE IF EXISTS "sessions" CASCADE;
+DROP TABLE IF EXISTS "oauth_accounts" CASCADE;
+DROP TABLE IF EXISTS "users" CASCADE;
+
+DROP TYPE IF EXISTS "DevicePlatform";
+DROP TYPE IF EXISTS "ThemePreference";
+DROP TYPE IF EXISTS "MapStylePreference";
+DROP TYPE IF EXISTS "UnitsSystem";
+DROP TYPE IF EXISTS "FriendshipStatus";
+DROP TYPE IF EXISTS "LeaderboardCategory";
+DROP TYPE IF EXISTS "LeaderboardPeriod";
+DROP TYPE IF EXISTS "LeaderboardScope";
+DROP TYPE IF EXISTS "CaptureState";
+DROP TYPE IF EXISTS "TerritoryEventType";
+DROP TYPE IF EXISTS "TerritoryStatus";
+DROP TYPE IF EXISTS "LiveLocationMode";
+DROP TYPE IF EXISTS "VisibilityLevel";
+DROP TYPE IF EXISTS "ActivityStatus";
+DROP TYPE IF EXISTS "ActivityType";

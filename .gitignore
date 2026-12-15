@@ -1,0 +1,28 @@
+# Dependencies & Virtual Environment
+node_modules/
+.pnpm-store/
+.venv/
+
+# Build outputs
+dist/
+build/
+storybook-static/
+*.tsbuildinfo
+
+# Env & secrets
+.env
+.env.local
+.env.*.local
+
+# Logs & coverage
+logs/
+*.log
+coverage/
+playwright-report/
+test-results/
+
+# IDE & OS
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json

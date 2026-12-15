@@ -1,0 +1,35 @@
+{
+  "name": "perimeter-monorepo",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Perimeter — GPS-based multiplayer territory game (monorepo)",
+  "packageManager": "pnpm@12.29.0",
+  "engines": {
+    "node": ">=20.0.0",
+    "pnpm": ">=9.0.0"
+  },
+  "scripts": {
+    "dev": "pnpm --parallel --filter @perimeter/api --filter @perimeter/web dev",
+    "dev:api": "pnpm --filter @perimeter/api dev",
+    "dev:web": "pnpm --filter @perimeter/web dev",
+    "build": "pnpm --filter @perimeter/shared build && pnpm --filter @perimeter/api build && pnpm --filter @perimeter/web build",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test",
+    "db:migrate": "pnpm --filter @perimeter/api db:migrate",
+    "db:seed": "pnpm --filter @perimeter/api db:seed",
+    "db:generate": "pnpm --filter @perimeter/api db:generate",
+    "openapi:export": "pnpm --filter @perimeter/api openapi:export"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.22.0",
+    "@types/node": "^22.13.10",
+    "eslint": "^9.22.0",
+    "globals": "^16.0.0",
+    "prettier": "^3.5.3",
+    "typescript": "^5.8.2",
+    "typescript-eslint": "^8.26.1"
+  }
+}

@@ -1,0 +1,83 @@
+:root {
+  /* Tactical Dark Surface Hierarchy */
+  --bg-canvas: #090d16;
+  --bg-surface: #111827;
+  --bg-elevated: #1a2234;
+  --bg-overlay: rgba(9, 13, 22, 0.84);
+
+  /* Typography */
+  --text-primary: #f8fafc;
+  --text-secondary: #cbd5e1;
+  --text-muted: #94a3b8;
+
+  /* Borders */
+  --border-subtle: rgba(148, 163, 184, 0.16);
+  --border-strong: rgba(148, 163, 184, 0.34);
+
+  /* Semantic Territory Colors (WCAG AA compliant on dark surfaces) */
+  --territory-player: #10b981;
+  --territory-player-soft: rgba(16, 185, 129, 0.16);
+  --territory-opponent: #f97316;
+  --territory-opponent-soft: rgba(249, 115, 22, 0.16);
+  --territory-neutral: #64748b;
+  --territory-neutral-soft: rgba(100, 116, 139, 0.18);
+  --territory-under-attack: #ef4444;
+  --territory-under-attack-soft: rgba(239, 68, 68, 0.18);
+  --territory-capturing: #f59e0b;
+  --territory-capturing-soft: rgba(245, 158, 11, 0.18);
+  --territory-captured: #22d3ee;
+  --territory-captured-soft: rgba(34, 211, 238, 0.18);
+  --territory-protected: #60a5fa;
+  --territory-protected-soft: rgba(96, 165, 250, 0.18);
+
+  /* UI Status */
+  --status-success: #22c55e;
+  --status-warning: #f59e0b;
+  --status-danger: #ef4444;
+  --status-info: #38bdf8;
+
+  /* 8px Spacing System */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+
+  /* Radii */
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 24px;
+
+  /* Shadows */
+  --shadow-card: 0 8px 24px rgba(0, 0, 0, 0.35);
+  --shadow-floating: 0 14px 36px rgba(0, 0, 0, 0.5);
+  --shadow-glow-player: 0 0 24px rgba(16, 185, 129, 0.28);
+  --shadow-glow-attack: 0 0 24px rgba(239, 68, 68, 0.35);
+
+  /* Motion Durations */
+  --motion-micro: 180ms;
+  --motion-sheet: 300ms;
+  --motion-territory: 700ms;
+
+  /* Breakpoints (reference) */
+  --bp-mobile: 390px;
+  --bp-tablet: 768px;
+  --bp-desktop: 1440px;
+  --bp-large: 1920px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-micro: 0ms;
+    --motion-sheet: 0ms;
+    --motion-territory: 0ms;
+  }
+}
+
+.reduced-motion {
+  --motion-micro: 0ms;
+  --motion-sheet: 0ms;
+  --motion-territory: 0ms;
+}
