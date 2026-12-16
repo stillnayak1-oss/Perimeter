@@ -2,13 +2,14 @@ import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-quer
 import { MotionConfig } from 'framer-motion';
 import { Bell } from 'lucide-react';
 import { lazy, Suspense, useEffect } from 'react';
-import { BrowserRouter, Link, Navigate, Outlet, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, Link, Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom';
 import { apiClient, USE_MOCKS } from './api/client';
 import { queryKeys } from './api/queryKeys';
 import { Avatar, Skeleton, StatusIndicator } from './design-system';
 import { useAuthStore } from './features/auth/authStore';
 import { PublicOnly, RequireAuth } from './features/auth/RouteGuards';
 import { AppShell } from './layouts/AppShell';
+import { BackButton } from './layouts/BackButton';
 import { MOCK_ATUL_USER, MOCK_NOTIFICATIONS, MOCK_SETTINGS } from './mocks/mockWorld';
 import { useConnectivityStore } from './offline/connectivityStore';
 import { flushOfflineQueue } from './offline/syncEngine';
@@ -93,6 +94,7 @@ const queryClient = new QueryClient({
 });
 
 function AuthenticatedLayout() {
+  const location = useLocation();
   const { syncState, pendingCount, setOnline } = useConnectivityStore();
   const storeUser = useAuthStore((s) => s.user);
   const setUser = useAuthStore((s) => s.setUser);
@@ -147,12 +149,15 @@ function AuthenticatedLayout() {
           unreadNotifications={unreadCount}
           header={
             <div className="flex items-center justify-between gap-3">
-              <Link
-                to="/home"
-                className="font-mono text-sm font-bold tracking-wider text-territory-player"
-              >
-                PERIMETER
-              </Link>
+              <div className="flex items-center gap-2.5">
+                {location.pathname !== '/home' && <BackButton />}
+                <Link
+                  to="/home"
+                  className="font-mono text-sm font-bold tracking-wider text-territory-player"
+                >
+                  PERIMETER
+                </Link>
+              </div>
               <div className="flex items-center gap-3">
                 {pendingCount > 0 && (
                   <span className="text-xs text-text-muted">{pendingCount} queued</span>

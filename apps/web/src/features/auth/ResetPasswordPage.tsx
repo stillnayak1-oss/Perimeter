@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { apiClient, USE_MOCKS } from '@/api/client';
 import { Button } from '@/design-system';
+import { BackButton } from '@/layouts/BackButton';
 
 export function ResetPasswordPage() {
   const navigate = useNavigate();
@@ -51,9 +52,12 @@ export function ResetPasswordPage() {
   return (
     <div className="flex min-h-screen items-center justify-center bg-bg-canvas px-4 py-10 text-text-primary">
       <div className="w-full max-w-md rounded-xl border border-border-strong bg-bg-surface p-6 shadow-floating sm:p-8">
-        <p className="font-mono text-xs font-bold tracking-widest text-territory-player">
-          PERIMETER
-        </p>
+        <div className="flex items-center justify-between gap-3">
+          <p className="font-mono text-xs font-bold tracking-widest text-territory-player">
+            PERIMETER
+          </p>
+          <BackButton fallbackTo="/login" />
+        </div>
         <h1 className="mt-2 text-2xl font-bold">Set a new password</h1>
         <p className="mt-1 text-sm text-text-muted">
           Enter the recovery code from your email and choose a new password.
