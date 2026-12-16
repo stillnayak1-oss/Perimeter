@@ -1,6 +1,20 @@
 import { ApiError } from '@perimeter/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Award, Check, Flag, Lock, Pencil, Settings, Shield, ShieldAlert, Upload, UserCheck, UserPlus } from 'lucide-react';
+import {
+  Award,
+  Check,
+  Flag,
+  Lock,
+  Pencil,
+  Settings,
+  Shield,
+  ShieldAlert,
+  Upload,
+  UserCheck,
+  UserPlus,
+  Users,
+  X,
+} from 'lucide-react';
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { apiClient, USE_MOCKS } from '@/api/client';
@@ -13,6 +27,7 @@ import {
   Button,
   EmptyState,
   Modal,
+  PlayerCard,
   Skeleton,
   StatCard,
   TerritoryCard,
@@ -83,6 +98,15 @@ export function ProfilePage() {
           territories: matchedTerritories.length > 0 ? matchedTerritories : MOCK_MY_TERRITORIES.slice(0, 1),
           recentActivities: MOCK_ACTIVITIES.slice(0, 4),
           achievements: MOCK_ACHIEVEMENTS,
+          friends: MOCK_NEARBY_PLAYERS.slice(0, 3).map((p) => ({
+            id: p.id,
+            username: p.username,
+            displayName: p.displayName,
+            avatarUrl: p.avatarUrl,
+            level: p.level,
+            xp: p.level * 400,
+            streakDays: 3,
+          })),
           visibilityRestricted: false,
         };
       }
@@ -92,9 +116,10 @@ export function ProfilePage() {
 
   const friendsQuery = useQuery({
     queryKey: queryKeys.friends,
-    enabled: !USE_MOCKS && !isOwnProfile,
+    enabled: !USE_MOCKS,
     staleTime: 0,
     refetchOnMount: 'always',
+    refetchOnWindowFocus: true,
     queryFn: () => apiClient.listFriends(),
   });
 
@@ -111,7 +136,19 @@ export function ProfilePage() {
     mutationFn: (friendshipId: string) => apiClient.acceptFriendRequest(friendshipId),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.friends });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.notifications });
       void queryClient.invalidateQueries({ queryKey: queryKeys.playerProfile(targetUsername) });
+      void queryClient.invalidateQueries({ queryKey: ['users'] });
+    },
+  });
+
+  const removeFriendMutation = useMutation({
+    mutationFn: (friendshipId: string) => apiClient.removeFriend(friendshipId),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.friends });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.notifications });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.playerProfile(targetUsername) });
+      void queryClient.invalidateQueries({ queryKey: ['users'] });
     },
   });
 
@@ -206,8 +243,14 @@ export function ProfilePage() {
     );
   }
 
-  const { user, stats, territories, recentActivities, achievements, visibilityRestricted } =
+  const { user, stats, territories, recentActivities, achievements, friends, visibilityRestricted } =
     profileQuery.data;
+
+  const displayedFriends = isOwnProfile && !USE_MOCKS
+    ? (friendsQuery.data?.friends ?? friends ?? [])
+    : (friends ?? []);
+  const incomingRequests = isOwnProfile && !USE_MOCKS ? (friendsQuery.data?.incomingRequests ?? []) : [];
+  const outgoingRequests = isOwnProfile && !USE_MOCKS ? (friendsQuery.data?.outgoingRequests ?? []) : [];
 
   return (
     <div className="mx-auto max-w-4xl space-y-6 p-4">
@@ -245,6 +288,15 @@ export function ProfilePage() {
                   Edit Profile
                 </Button>
               )}
+              <Button
+                variant="secondary"
+                leftIcon={<Users className="h-4 w-4" />}
+                onClick={() =>
+                  document.getElementById('profile-friends')?.scrollIntoView({ behavior: 'smooth' })
+                }
+              >
+                Friends ({displayedFriends.length})
+              </Button>
               <Link to="/territories">
                 <Button variant="secondary" leftIcon={<Shield className="h-4 w-4" />}>
                   My Territories
@@ -435,6 +487,141 @@ export function ProfilePage() {
               )}
             </section>
           )}
+
+          {/* Dedicated Friends Section */}
+          <section
+            id="profile-friends"
+            className="space-y-4 rounded-2xl border border-border-subtle bg-bg-surface p-5"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <Users className="h-5 w-5 text-territory-player" aria-hidden="true" />
+                <h2 className="text-lg font-bold">Friends</h2>
+                <Badge tone="neutral">{displayedFriends.length}</Badge>
+              </div>
+              {isOwnProfile && (
+                <Link to="/players">
+                  <Button size="sm" variant="secondary" leftIcon={<UserPlus className="h-4 w-4" />}>
+                    Find Players
+                  </Button>
+                </Link>
+              )}
+            </div>
+
+            {isOwnProfile && incomingRequests.length > 0 && (
+              <div className="space-y-2">
+                <h3 className="text-label">Incoming Friend Requests</h3>
+                <div className="grid gap-2.5 md:grid-cols-2">
+                  {incomingRequests.map((req) => (
+                    <div
+                      key={req.id}
+                      className="flex items-center justify-between gap-3 rounded-xl border border-territory-captured/40 bg-bg-elevated p-3"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => navigate(`/profile/${req.user.username}`)}
+                        className="flex min-w-0 items-center gap-3 text-left"
+                      >
+                        <Avatar src={req.user.avatarUrl} name={req.user.displayName} size="md" />
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-semibold">{req.user.displayName}</p>
+                          <p className="truncate text-xs text-text-muted">@{req.user.username}</p>
+                        </div>
+                      </button>
+                      <div className="flex shrink-0 gap-1.5">
+                        <Button
+                          size="sm"
+                          variant="primary"
+                          loading={
+                            acceptFriendMutation.isPending &&
+                            acceptFriendMutation.variables === req.id
+                          }
+                          aria-label={`Accept ${req.user.displayName}`}
+                          onClick={() => acceptFriendMutation.mutate(req.id)}
+                        >
+                          <Check className="h-4 w-4" />
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          loading={
+                            removeFriendMutation.isPending &&
+                            removeFriendMutation.variables === req.id
+                          }
+                          aria-label={`Decline ${req.user.displayName}`}
+                          onClick={() => removeFriendMutation.mutate(req.id)}
+                        >
+                          <X className="h-4 w-4" />
+                        </Button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {isOwnProfile && outgoingRequests.length > 0 && (
+              <div className="space-y-2">
+                <h3 className="text-label">Sent Requests</h3>
+                <div className="grid gap-2.5 md:grid-cols-2">
+                  {outgoingRequests.map((req) => (
+                    <div
+                      key={req.id}
+                      className="flex items-center justify-between gap-3 rounded-xl border border-border-subtle bg-bg-elevated p-3"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => navigate(`/profile/${req.user.username}`)}
+                        className="flex min-w-0 items-center gap-3 text-left"
+                      >
+                        <Avatar src={req.user.avatarUrl} name={req.user.displayName} size="md" />
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-semibold">{req.user.displayName}</p>
+                          <p className="truncate text-xs text-text-muted">@{req.user.username}</p>
+                        </div>
+                      </button>
+                      <div className="flex shrink-0 items-center gap-2">
+                        <Badge tone="neutral">Pending</Badge>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          loading={
+                            removeFriendMutation.isPending &&
+                            removeFriendMutation.variables === req.id
+                          }
+                          onClick={() => removeFriendMutation.mutate(req.id)}
+                        >
+                          Cancel
+                        </Button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {displayedFriends.length === 0 ? (
+              <EmptyState
+                icon={<Users className="h-6 w-6" />}
+                title="No friends yet"
+                description={
+                  isOwnProfile
+                    ? 'Accept friend requests or find runners on the Players page to grow your squad.'
+                    : `${user.displayName} has not added any friends yet.`
+                }
+              />
+            ) : (
+              <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
+                {displayedFriends.map((f) => (
+                  <PlayerCard
+                    key={f.id}
+                    player={f}
+                    onSelect={() => navigate(`/profile/${f.username}`)}
+                  />
+                ))}
+              </div>
+            )}
+          </section>
         </>
       )}
 

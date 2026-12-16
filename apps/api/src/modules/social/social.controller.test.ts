@@ -125,6 +125,19 @@ describe('Social friends bidirectional flow', () => {
     });
     expect(sendRes.statusCode).toBe(201);
     const friendshipId = sendRes.json().data.id;
+    expect(dispatchNotification).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: userB.id,
+        type: 'friend_request',
+        title: 'New Friend Request',
+        data: expect.objectContaining({
+          friendshipId,
+          kind: 'incoming_request',
+          requesterId: userA.id,
+          requesterUsername: userA.username,
+        }),
+      }),
+    );
 
     // 2. User B accepts User A's request
     currentAuthUser = { id: userB.id, username: userB.username };
@@ -146,6 +159,15 @@ describe('Social friends bidirectional flow', () => {
         title: 'Friend Request Accepted',
       }),
     );
+
+    // Accepting again should be idempotent without duplicate notification
+    dispatchNotification.mockClear();
+    const repeatAcceptRes = await app.inject({
+      method: 'POST',
+      url: `/v1/friends/${friendshipId}/accept`,
+    });
+    expect(repeatAcceptRes.statusCode).toBe(200);
+    expect(dispatchNotification).not.toHaveBeenCalled();
 
     // 3. Both User B AND User A see each other in GET /v1/friends
     const listB = await app.inject({ method: 'GET', url: '/v1/friends' });

@@ -314,7 +314,12 @@ export function registerSocialAndSafetyRoutes(
             type: 'friend_request',
             title: 'Friend Request Accepted',
             body: `@${request.authUser!.username} accepted your friend request.`,
-            data: { friendshipId: accepted.id },
+            data: {
+              friendshipId: accepted.id,
+              kind: 'accepted',
+              userId,
+              username: request.authUser!.username,
+            },
           });
           return { data: { id: accepted.id, status: accepted.status } };
         }
@@ -334,7 +339,12 @@ export function registerSocialAndSafetyRoutes(
         type: 'friend_request',
         title: 'New Friend Request',
         body: `@${request.authUser!.username} sent you a friend request.`,
-        data: { friendshipId: created.id },
+        data: {
+          friendshipId: created.id,
+          kind: 'incoming_request',
+          requesterId: userId,
+          requesterUsername: request.authUser!.username,
+        },
       });
 
       return reply.status(201).send({ data: { id: created.id, status: created.status } });
@@ -361,6 +371,9 @@ export function registerSocialAndSafetyRoutes(
           detail: 'Friend request not found.',
         });
       }
+      if (row.status === 'accepted') {
+        return { data: { id: row.id, status: row.status } };
+      }
       const updated = await deps.prisma.friendship.update({
         where: { id },
         data: { status: 'accepted' },
@@ -379,7 +392,12 @@ export function registerSocialAndSafetyRoutes(
         type: 'friend_request',
         title: 'Friend Request Accepted',
         body: `@${request.authUser!.username} accepted your friend request.`,
-        data: { friendshipId: updated.id },
+        data: {
+          friendshipId: updated.id,
+          kind: 'accepted',
+          userId,
+          username: request.authUser!.username,
+        },
       });
 
       return { data: { id: updated.id, status: updated.status } };

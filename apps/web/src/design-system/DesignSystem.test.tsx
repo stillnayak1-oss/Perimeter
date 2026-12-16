@@ -7,6 +7,7 @@ import {
   CaptureProgress,
   CircularProgress,
   EmptyState,
+  NotificationItem,
   ProgressBar,
   StatCard,
   StatusIndicator,
@@ -100,5 +101,32 @@ describe('Design System primitives', () => {
     expect(screen.getByText('78%')).toBeInTheDocument();
     expect(screen.getByText('6.42')).toBeInTheDocument();
     expect(screen.getByLabelText('Sector thumbnail')).toBeInTheDocument();
+  });
+
+  it('renders NotificationItem with independent action buttons', () => {
+    const onMarkRead = vi.fn();
+    const onAccept = vi.fn();
+    render(
+      <NotificationItem
+        notification={{
+          id: 'n1',
+          type: 'friend_request',
+          title: 'New Friend Request',
+          body: '@izlaan4_d9f7 sent you a friend request.',
+          data: { friendshipId: 'f1', kind: 'incoming_request' },
+          readAt: null,
+          createdAt: '2026-12-16T10:00:00.000Z',
+        }}
+        onMarkRead={onMarkRead}
+        actions={
+          <Button size="sm" onClick={onAccept}>
+            Accept Request
+          </Button>
+        }
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: /accept request/i }));
+    expect(onAccept).toHaveBeenCalledTimes(1);
+    expect(onMarkRead).not.toHaveBeenCalled();
   });
 });

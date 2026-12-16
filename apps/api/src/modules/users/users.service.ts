@@ -252,12 +252,13 @@ export class UsersService {
         territories: [] as TerritoryFeatureProperties[],
         recentActivities: [] as ActivityDto[],
         achievements: [] as AchievementDto[],
+        friends: [] as PublicUserSummary[],
         visibilityRestricted: true,
       };
     }
 
     const isOwner = viewerId === target.id;
-    const [activityAgg, capturesCount, territoryRows, activityRows, achievementRows] =
+    const [activityAgg, capturesCount, territoryRows, activityRows, achievementRows, friendshipRows] =
       await Promise.all([
         this.prisma.activity.aggregate({
           where: { userId: target.id, status: 'finished' },
@@ -324,6 +325,13 @@ export class UsersService {
           where: { userId: target.id },
           include: { achievement: true },
           orderBy: { unlockedAt: 'desc' },
+        }),
+        this.prisma.friendship.findMany({
+          where: {
+            status: 'accepted',
+            OR: [{ requesterId: target.id }, { addresseeId: target.id }],
+          },
+          include: { requester: true, addressee: true },
         }),
       ]);
 
@@ -393,6 +401,10 @@ export class UsersService {
       };
     });
 
+    const friends: PublicUserSummary[] = friendshipRows
+      .filter((r) => r.requester.deletedAt === null && r.addressee.deletedAt === null)
+      .map((r) => toPublicUser(r.requesterId === target.id ? r.addressee : r.requester));
+
     const totalArea = territories.reduce((sum, t) => sum + t.areaM2, 0);
 
     return {
@@ -406,6 +418,7 @@ export class UsersService {
       territories,
       recentActivities,
       achievements,
+      friends,
       visibilityRestricted: false,
     };
   }

@@ -382,6 +382,7 @@ export interface UserProfileResponse {
   territories: TerritoryFeatureProperties[];
   recentActivities: ActivityDto[];
   achievements: AchievementDto[];
+  friends?: PublicUserSummary[];
   visibilityRestricted: boolean;
 }
 
