@@ -45,16 +45,21 @@ export function CapturePage() {
       : null,
   );
 
-  const availableQuery = useQuery({
-    queryKey: ['captures', 'available', machine.activityId],
-    enabled: Boolean(machine.activityId) && !USE_MOCKS,
-    queryFn: () => apiClient.getAvailableCaptures(machine.activityId!),
-  });
-
   const homeQuery = useQuery({
     queryKey: queryKeys.home,
     enabled: !USE_MOCKS,
     queryFn: () => apiClient.getHome(),
+  });
+
+  const activeActivityId =
+    machine.activityId ??
+    homeQuery.data?.recentActivities.find((a) => a.status === 'recording')?.id ??
+    null;
+
+  const availableQuery = useQuery({
+    queryKey: ['captures', 'available', activeActivityId],
+    enabled: Boolean(activeActivityId) && !USE_MOCKS,
+    queryFn: () => apiClient.getAvailableCaptures(activeActivityId!),
   });
 
   const beginMutation = useMutation({
@@ -69,7 +74,7 @@ export function CapturePage() {
         };
       }
       return apiClient.beginCapture({
-        activityId: machine.activityId!,
+        activityId: activeActivityId!,
         territoryId,
       });
     },
@@ -89,14 +94,14 @@ export function CapturePage() {
   const currentAttempt: CaptureAttemptDto | null =
     activeAttempt ??
     availableQuery.data?.[0] ??
-    (targetFromMap
+      (targetFromMap
       ? {
-          id: `${machine.activityId ?? 'preview'}:${targetFromMap.id}`,
+          id: `${activeActivityId ?? 'preview'}:${targetFromMap.id}`,
           attackerId: viewer?.id ?? '',
           defenderId: targetFromMap.ownerId,
           territoryId: targetFromMap.id,
           territoryName: targetFromMap.name,
-          activityId: machine.activityId ?? '',
+          activityId: activeActivityId ?? '',
           state: targetFromMap.status === 'protected' ? 'locked' : 'available',
           progressPct: 0,
           capturedAreaM2: 0,
@@ -218,8 +223,8 @@ export function CapturePage() {
           <div className="space-y-1 text-sm">
             <p className="font-semibold text-text-primary">Contest Sector Rules</p>
             <p className="text-xs leading-relaxed text-text-muted">
-              Trace a loop inside {currentAttempt.territoryName} to raise capture progress to 100%
-              and flip ownership.
+              Trace a loop or route corridor inside {currentAttempt.territoryName} to raise capture
+              progress to 100% and flip ownership.
             </p>
           </div>
         </div>
@@ -237,7 +242,7 @@ export function CapturePage() {
               variant="capture"
               size="lg"
               className="w-full"
-              disabled={!machine.activityId && !USE_MOCKS}
+              disabled={!activeActivityId && !USE_MOCKS}
               loading={beginMutation.isPending}
               leftIcon={<Swords className="h-5 w-5" />}
               onClick={() => beginMutation.mutate(currentAttempt.territoryId)}
@@ -285,7 +290,7 @@ export function CapturePage() {
             </div>
           )}
 
-          {!machine.activityId && !USE_MOCKS && effectiveState === 'available' && (
+          {!activeActivityId && !USE_MOCKS && effectiveState === 'available' && (
             <p className="flex items-center gap-1.5 text-xs text-text-muted">
               <ShieldAlert className="h-4 w-4" />
               Start an activity first to link GPS tracking to this capture.
