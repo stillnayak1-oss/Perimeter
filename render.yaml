@@ -5,7 +5,6 @@ services:
     plan: free
     region: singapore
     buildCommand: >-
-      corepack enable &&
       pnpm install --frozen-lockfile=false &&
       pnpm --filter @perimeter/shared build &&
       pnpm --filter @perimeter/api db:generate &&
@@ -17,6 +16,8 @@ services:
     envVars:
       - key: NODE_ENV
         value: production
+      - key: NODE_VERSION
+        value: '22'
       - key: PORT
         value: '4000'
       - key: HOST
