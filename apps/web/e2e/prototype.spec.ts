@@ -44,8 +44,8 @@ test.describe('Perimeter Full Prototype Flow & Accessibility', () => {
     await expect(page.getByText('Atul Sharma')).toBeVisible();
 
     await page.goto('/territories');
-    await expect(page.getByText('Cubbon Core')).toBeVisible();
-    await page.getByText('Cubbon Core').click();
+    await expect(page.getByText('Neemrana Fort Core')).toBeVisible();
+    await page.getByText('Neemrana Fort Core').click();
     await expect(page).toHaveURL(/\/territories\/.*\/history/);
   });
 });

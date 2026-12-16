@@ -51,7 +51,7 @@ const EMPTY_COLLECTION: TerritoryFeatureCollection = {
 };
 
 function centerFromBbox(bboxStr: string): [number, number] {
-  const [minLng = 77.209, minLat = 28.6139, maxLng = 77.299, maxLat = 28.7039] = bboxStr
+  const [minLng = 76.337, minLat = 27.943, maxLng = 76.427, maxLat = 28.033] = bboxStr
     .split(',')
     .map(Number);
   return [(minLng + maxLng) / 2, (minLat + maxLat) / 2];
@@ -77,7 +77,7 @@ export function MapPage() {
     initialLocation || USE_MOCKS ? 'ready' : 'locating',
   );
   const [bbox, setBbox] = useState<string | null>(() => {
-    if (USE_MOCKS) return '77.57,12.92,77.66,13.00';
+    if (USE_MOCKS) return '76.355,27.968,76.415,28.008';
     return initialLocation ? bboxAround(initialLocation[0], initialLocation[1]) : null;
   });
   const [zoom, setZoom] = useState(13.8);
@@ -100,7 +100,7 @@ export function MapPage() {
     if (USE_MOCKS || typeof navigator === 'undefined' || !('geolocation' in navigator)) {
       if (!USE_MOCKS) {
         setLocationStatus('denied');
-        setBbox((prev) => prev ?? bboxAround(77.209, 28.6139));
+        setBbox((prev) => prev ?? bboxAround(76.382, 27.988));
       }
       return;
     }
@@ -121,7 +121,7 @@ export function MapPage() {
 
     const onError = () => {
       setLocationStatus((prev) => (prev === 'ready' ? 'ready' : 'denied'));
-      setBbox((prev) => prev ?? bboxAround(77.209, 28.6139));
+      setBbox((prev) => prev ?? bboxAround(76.382, 27.988));
     };
 
     navigator.geolocation.getCurrentPosition(
@@ -159,7 +159,7 @@ export function MapPage() {
   const [mapCenterLng, mapCenterLat] = useMemo(() => {
     if (userLocation) return userLocation;
     if (bbox) return centerFromBbox(bbox);
-    return [77.209, 28.6139];
+    return [76.382, 27.988];
   }, [bbox, userLocation]);
 
   const nearbyQuery = useQuery({

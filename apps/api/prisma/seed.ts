@@ -6,19 +6,6 @@ import { loadDotenvFiles } from '../src/config/loadDotenv.js';
 loadDotenvFiles();
 const prisma = new PrismaClient();
 
-export interface SeedPolygonSpec {
-  id: string;
-  ownerKey: string;
-  name: string;
-  status: 'active' | 'protected' | 'under_attack' | 'decaying';
-  targetAreaM2: number;
-  ring: Array<[number, number]>;
-}
-
-/**
- * Generates a closed rectangle GeoJSON ring around a center [lng, lat]
- * with approximate half-width/height in degrees.
- */
 function rectRing(
   centerLng: number,
   centerLat: number,
@@ -32,6 +19,27 @@ function rectRing(
     [centerLng - halfLng, centerLat + halfLat],
     [centerLng - halfLng, centerLat - halfLat],
   ];
+}
+
+function organicRing(
+  centerLng: number,
+  centerLat: number,
+  radiusLng: number,
+  radiusLat: number,
+  seed: number,
+): Array<[number, number]> {
+  const pts: Array<[number, number]> = [];
+  const count = 8;
+  for (let i = 0; i < count; i++) {
+    const angle = (i / count) * Math.PI * 2;
+    const jitter = 0.78 + 0.3 * Math.abs(Math.sin((i + 1) * seed * 1.7));
+    pts.push([
+      Number((centerLng + Math.cos(angle) * radiusLng * jitter).toFixed(5)),
+      Number((centerLat + Math.sin(angle) * radiusLat * jitter).toFixed(5)),
+    ]);
+  }
+  pts.push(pts[0]!);
+  return pts;
 }
 
 function toMultiPolygonWkt(ring: Array<[number, number]>): string {
@@ -86,7 +94,7 @@ export async function runSeed(client: PrismaClient = prisma): Promise<void> {
     },
   });
 
-  // 2. 6 opponents with overlapping borders + 6 additional nearby players (= 12 nearby players total)
+  // 2. 6 opponents + 6 additional nearby players in Neemrana, Rajasthan
   const opponentSpecs = [
     { username: 'kiran_stride', displayName: 'Kiran Rao', level: 15, xp: 7200, streak: 9 },
     { username: 'maya_trail', displayName: 'Maya Nair', level: 12, xp: 5400, streak: 6 },
@@ -137,171 +145,295 @@ export async function runSeed(client: PrismaClient = prisma): Promise<void> {
     usersByKey.set(spec.username, { id: u.id, username: u.username });
   }
 
-  // 3. Seeded Territories around [77.61, 12.97]
-  // Atul owns 3 zones totaling exactly 12.84 km² (12,840,000 m²), including 1 under_attack and 1 recently captured (protected).
-  // Opponents own 6 overlapping border zones.
-  const territorySpecs: Array<{
-    key: string;
-    owner: string;
-    name: string;
-    status: 'active' | 'protected' | 'under_attack' | 'decaying';
-    areaM2: number;
-    ring: Array<[number, number]>;
-    protectedHours?: number;
-  }> = [
+  // 3. Seeded Territories in Neemrana, Rajasthan (~[76.382, 27.988]):
+  // Includes closed polygons, buffered straight-line corridor, zig-zag corridor, captured, protected, under_attack & decaying zones.
+  const territorySpecs: Array<
+    | {
+        key: string;
+        owner: string;
+        name: string;
+        status: 'active' | 'protected' | 'under_attack' | 'decaying';
+        kind: 'polygon';
+        ring: Array<[number, number]>;
+        protectedHours?: number;
+      }
+    | {
+        key: string;
+        owner: string;
+        name: string;
+        status: 'active' | 'protected' | 'under_attack' | 'decaying';
+        kind: 'corridor';
+        line: Array<[number, number]>;
+        bufferRadiusM: number;
+        protectedHours?: number;
+      }
+  > = [
     {
-      key: 'atul-cubbon',
+      key: 'atul-fort',
       owner: 'atul_runner',
-      name: 'Cubbon Core',
+      name: 'Neemrana Fort Core',
       status: 'active',
-      areaM2: 6_120_000,
-      ring: rectRing(77.595, 12.976, 0.012, 0.01),
+      kind: 'polygon',
+      ring: organicRing(76.382, 27.991, 0.008, 0.006, 1.3),
     },
     {
-      key: 'atul-indiranagar',
+      key: 'atul-riico',
       owner: 'atul_runner',
-      name: 'Indiranagar Sector',
+      name: 'RIICO Tech Sector',
       status: 'under_attack',
-      areaM2: 4_300_000,
-      ring: rectRing(77.641, 12.978, 0.01, 0.009),
+      kind: 'polygon',
+      ring: organicRing(76.398, 27.996, 0.007, 0.0055, 2.7),
     },
     {
-      key: 'atul-recent-capture',
+      key: 'atul-bawri-capture',
       owner: 'atul_runner',
-      name: 'Ulsoor Basin (Captured)',
+      name: 'Bawri Stepwell (Captured)',
       status: 'protected',
-      areaM2: 2_420_000, // 6.12 + 4.30 + 2.42 = 12.84 km²
-      ring: rectRing(77.62, 12.982, 0.007, 0.007),
+      kind: 'polygon',
+      ring: organicRing(76.387, 27.983, 0.005, 0.0045, 3.4),
       protectedHours: 5,
+    },
+    {
+      key: 'atul-nh48-line',
+      owner: 'atul_runner',
+      name: 'NH-48 Highway Corridor',
+      status: 'active',
+      kind: 'corridor',
+      line: [
+        [76.371, 27.977],
+        [76.378, 27.981],
+        [76.384, 27.985],
+        [76.391, 27.989],
+      ],
+      bufferRadiusM: 45,
     },
     {
       key: 'opp-kiran',
       owner: 'kiran_stride',
-      name: 'MG Road Strip',
+      name: 'Hero Chowk Bastion',
       status: 'active',
-      areaM2: 3_450_000,
-      ring: rectRing(77.609, 12.974, 0.008, 0.006),
+      kind: 'polygon',
+      ring: rectRing(76.392, 27.991, 0.0055, 0.0045),
     },
     {
       key: 'opp-maya',
       owner: 'maya_trail',
-      name: 'Domlur Grid',
+      name: 'Japanese Zone Grid',
       status: 'active',
-      areaM2: 2_890_000,
-      ring: rectRing(77.638, 12.962, 0.008, 0.007),
+      kind: 'polygon',
+      ring: organicRing(76.409, 27.986, 0.007, 0.0055, 5.2),
     },
     {
       key: 'opp-rohan',
       owner: 'rohan_apex',
-      name: 'Koramangala Bastion',
+      name: 'Mandhan Road Ridge',
       status: 'active',
-      areaM2: 4_120_000,
-      ring: rectRing(77.626, 12.936, 0.01, 0.009),
+      kind: 'polygon',
+      ring: organicRing(76.369, 27.999, 0.008, 0.006, 6.1),
     },
     {
-      key: 'opp-diya',
+      key: 'opp-diya-zigzag',
       owner: 'diya_pace',
-      name: 'Richmond Circle',
+      name: 'Neemrana Zig-Zag Trail',
       status: 'active',
-      areaM2: 1_940_000,
-      ring: rectRing(77.599, 12.964, 0.006, 0.006),
+      kind: 'corridor',
+      line: [
+        [76.394, 27.973],
+        [76.401, 27.975],
+        [76.395, 27.978],
+        [76.403, 27.981],
+        [76.397, 27.984],
+      ],
+      bufferRadiusM: 45,
     },
     {
       key: 'opp-vikram',
       owner: 'vikram_loop',
-      name: 'Halasuru East',
-      status: 'active',
-      areaM2: 2_310_000,
-      ring: rectRing(77.63, 12.986, 0.007, 0.006),
+      name: 'Majra Gate',
+      status: 'protected',
+      kind: 'polygon',
+      ring: rectRing(76.365, 27.984, 0.005, 0.0045),
+      protectedHours: 12,
     },
     {
       key: 'opp-sara',
       owner: 'sara_sprint',
-      name: 'Lavelle Quadrant',
-      status: 'protected',
-      areaM2: 1_650_000,
-      ring: rectRing(77.596, 12.969, 0.005, 0.005),
-      protectedHours: 12,
+      name: 'Behror Border',
+      status: 'decaying',
+      kind: 'polygon',
+      ring: organicRing(76.362, 27.972, 0.0055, 0.0045, 8.4),
     },
   ];
 
-  // Clear previous seeded territories only if none exist for atul to keep idempotency
   const existingCount = await client.territory.count({ where: { ownerId: atul.id } });
   const territoryIds = new Map<string, string>();
+  const territoryGeoms = new Map<string, { wkt: string; areaM2: number }>();
 
   if (existingCount === 0) {
     for (const spec of territorySpecs) {
       const owner = usersByKey.get(spec.owner)!;
-      const wkt = toMultiPolygonWkt(spec.ring);
       const protectedUntil = spec.protectedHours
         ? new Date(Date.now() + spec.protectedHours * 3600_000)
         : null;
 
-      const inserted = await client.$queryRawUnsafe<Array<{ id: string }>>(
-        `INSERT INTO territories (owner_id, name, geom, area_m2, status, protected_until, last_expanded_at, centroid)
-         VALUES ($1::uuid, $2, ST_GeomFromEWKT($3), $4::numeric, $5::"TerritoryStatus", $6, NOW(), ST_Centroid(ST_GeomFromEWKT($3)))
-         RETURNING id::text`,
-        owner.id,
-        spec.name,
-        wkt,
-        spec.areaM2,
-        spec.status,
-        protectedUntil,
-      );
-      const tId = inserted[0]!.id;
-      territoryIds.set(spec.key, tId);
+      let inserted: Array<{ id: string; area_m2: number; wkt: string }>;
+      if (spec.kind === 'polygon') {
+        const wkt = toMultiPolygonWkt(spec.ring);
+        inserted = await client.$queryRawUnsafe<Array<{ id: string; area_m2: number; wkt: string }>>(
+          `WITH g AS (
+             SELECT ST_Multi(ST_MakeValid(ST_GeomFromEWKT($3))) AS poly
+           )
+           INSERT INTO territories (owner_id, name, geom, area_m2, status, protected_until, last_expanded_at, centroid)
+           SELECT $1::uuid, $2, poly, ROUND(ST_Area(poly::geography))::numeric, $4::"TerritoryStatus", $5, NOW(), ST_Centroid(poly)
+           FROM g
+           RETURNING id::text, area_m2::float8 AS area_m2, ST_AsEWKT(geom) AS wkt`,
+          owner.id,
+          spec.name,
+          wkt,
+          spec.status,
+          protectedUntil,
+        );
+      } else {
+        const lineWkt = toLineStringWkt(spec.line);
+        inserted = await client.$queryRawUnsafe<Array<{ id: string; area_m2: number; wkt: string }>>(
+          `WITH g AS (
+             SELECT ST_Multi(
+               ST_MakeValid(
+                 ST_CollectionExtract(
+                   ST_Buffer(ST_GeomFromEWKT($3)::geography, $4::float8)::geometry,
+                   3
+                 )
+               )
+             ) AS poly
+           )
+           INSERT INTO territories (owner_id, name, geom, area_m2, status, protected_until, last_expanded_at, centroid)
+           SELECT $1::uuid, $2, poly, ROUND(ST_Area(poly::geography))::numeric, $5::"TerritoryStatus", $6, NOW(), ST_Centroid(poly)
+           FROM g
+           RETURNING id::text, area_m2::float8 AS area_m2, ST_AsEWKT(geom) AS wkt`,
+          owner.id,
+          spec.name,
+          lineWkt,
+          spec.bufferRadiusM,
+          spec.status,
+          protectedUntil,
+        );
+      }
+
+      const row = inserted[0]!;
+      territoryIds.set(spec.key, row.id);
+      territoryGeoms.set(spec.key, { wkt: row.wkt, areaM2: Number(row.area_m2) });
 
       await client.$executeRawUnsafe(
-        `INSERT INTO territory_events (territory_id, actor_id, type, area_delta_m2)
-         VALUES ($1::uuid, $2::uuid, $3::"TerritoryEventType", $4::numeric)`,
-        tId,
+        `INSERT INTO territory_events (territory_id, actor_id, type, area_delta_m2, geom_after)
+         VALUES ($1::uuid, $2::uuid, $3::"TerritoryEventType", $4::numeric, ST_GeomFromEWKT($5))`,
+        row.id,
         owner.id,
-        spec.key === 'atul-recent-capture' ? 'captured' : 'created',
-        spec.areaM2,
+        spec.key === 'atul-bawri-capture' ? 'captured' : 'created',
+        Number(row.area_m2),
+        row.wkt,
       );
     }
 
-    // 4. Seed 14 finished activities for @atul_runner (plus 1 active/recording for available capture)
+    // Add an expansion history event on Neemrana Fort Core so Before/After history renders cleanly
+    const fortId = territoryIds.get('atul-fort')!;
+    const fortGeom = territoryGeoms.get('atul-fort')!;
+    const fortBeforeWkt = toMultiPolygonWkt(organicRing(76.381, 27.9905, 0.006, 0.0045, 1.1));
+    await client.$executeRawUnsafe(
+      `INSERT INTO territory_events (territory_id, actor_id, type, area_delta_m2, geom_before, geom_after)
+       VALUES ($1::uuid, $2::uuid, 'expanded'::"TerritoryEventType", 185000, ST_GeomFromEWKT($3), ST_GeomFromEWKT($4))`,
+      fortId,
+      atul.id,
+      fortBeforeWkt,
+      fortGeom.wkt,
+    );
+
+    // 4. Seed 14 finished activities for @atul_runner around Neemrana (closed loops, straight highway lines, and zig-zags)
+    const sampleRoutes: Array<{
+      type: 'run' | 'walk' | 'ride';
+      coords: Array<[number, number]>;
+      distM: number;
+      durS: number;
+    }> = [
+      {
+        type: 'run',
+        coords: [
+          [76.379, 27.989],
+          [76.385, 27.989],
+          [76.386, 27.994],
+          [76.38, 27.994],
+          [76.379, 27.989],
+        ],
+        distM: 2840,
+        durS: 960,
+      },
+      {
+        type: 'ride',
+        coords: [
+          [76.371, 27.977],
+          [76.378, 27.981],
+          [76.384, 27.985],
+          [76.391, 27.989],
+        ],
+        distM: 2450,
+        durS: 420,
+      },
+      {
+        type: 'walk',
+        coords: [
+          [76.382, 27.985],
+          [76.386, 27.987],
+          [76.383, 27.99],
+          [76.388, 27.992],
+          [76.385, 27.995],
+        ],
+        distM: 1860,
+        durS: 1290,
+      },
+    ];
+
     const baseTime = Date.now() - 14 * 24 * 3600_000;
     let firstActivityId = '';
     for (let i = 0; i < 14; i++) {
+      const sample = sampleRoutes[i % sampleRoutes.length]!;
       const startedAt = new Date(baseTime + i * 24 * 3600_000);
-      const endedAt = new Date(startedAt.getTime() + 34 * 60_000);
+      const endedAt = new Date(startedAt.getTime() + sample.durS * 1000);
       const clientActivityId = `00000000-0000-4000-8000-${String(i + 1).padStart(12, '0')}`;
-      const routeWkt = toLineStringWkt([
-        [77.592, 12.974],
-        [77.598, 12.974],
-        [77.598, 12.979],
-        [77.592, 12.979],
-        [77.592, 12.974],
-      ]);
+      const routeWkt = toLineStringWkt(sample.coords);
+      const distM = sample.distM + i * 110;
+      const avgSpeedMps = Number((distM / sample.durS).toFixed(2));
+      const avgPaceSecPerKm = Math.round(1000 / avgSpeedMps);
 
       const rows = await client.$queryRawUnsafe<Array<{ id: string }>>(
         `INSERT INTO activities (
           user_id, type, status, started_at, ended_at, distance_m, duration_s,
           avg_pace_s_per_km, avg_speed_mps, route, client_activity_id, visibility, is_synced, trust_score
         ) VALUES (
-          $1::uuid, 'run'::"ActivityType", 'finished'::"ActivityStatus", $2, $3,
-          $4, $5, $6, $7, ST_GeomFromEWKT($8), $9::uuid, 'public'::"VisibilityLevel", true, 0.98
+          $1::uuid, $2::"ActivityType", 'finished'::"ActivityStatus", $3, $4,
+          $5, $6, $7, $8, ST_GeomFromEWKT($9), $10::uuid, 'public'::"VisibilityLevel", true, 0.98
         ) RETURNING id::text`,
         atul.id,
+        sample.type,
         startedAt,
         endedAt,
-        5200 + i * 180,
-        2040,
-        345,
-        2.9,
+        distM,
+        sample.durS,
+        avgPaceSecPerKm,
+        avgSpeedMps,
         routeWkt,
         clientActivityId,
       );
       if (i === 0) firstActivityId = rows[0]!.id;
     }
 
-    // 7 capture records (6 historical captured + 1 available capture + 1 in_progress attack on Atul)
+    // 5. Captures: 7 historical captured + 1 available capture + 1 in_progress attack on Atul
     const oppKiranId = usersByKey.get('kiran_stride')!.id;
     const oppMayaId = usersByKey.get('maya_trail')!.id;
-    const ulsoorId = territoryIds.get('atul-recent-capture')!;
-    const indiranagarId = territoryIds.get('atul-indiranagar')!;
+    const oppRohanId = usersByKey.get('rohan_apex')!.id;
+    const oppDiyaId = usersByKey.get('diya_pace')!.id;
+    const oppVikramId = usersByKey.get('vikram_loop')!.id;
+
+    const bawriId = territoryIds.get('atul-bawri-capture')!;
+    const riicoId = territoryIds.get('atul-riico')!;
     const kiranTerritoryId = territoryIds.get('opp-kiran')!;
 
     for (let c = 0; c < 7; c++) {
@@ -309,7 +441,7 @@ export async function runSeed(client: PrismaClient = prisma): Promise<void> {
         data: {
           attackerId: atul.id,
           defenderId: oppKiranId,
-          territoryId: ulsoorId,
+          territoryId: bawriId,
           activityId: firstActivityId,
           state: 'captured',
           progressPct: 100,
@@ -320,7 +452,6 @@ export async function runSeed(client: PrismaClient = prisma): Promise<void> {
       });
     }
 
-    // 1 capture available for Atul against Kiran's MG Road Strip
     const liveActivity = await client.activity.create({
       data: {
         userId: atul.id,
@@ -344,7 +475,6 @@ export async function runSeed(client: PrismaClient = prisma): Promise<void> {
       },
     });
 
-    // 1 active attack on Atul's Indiranagar territory by Maya
     const oppActivity = await client.activity.create({
       data: {
         userId: oppMayaId,
@@ -359,31 +489,31 @@ export async function runSeed(client: PrismaClient = prisma): Promise<void> {
       data: {
         attackerId: oppMayaId,
         defenderId: atul.id,
-        territoryId: indiranagarId,
+        territoryId: riicoId,
         activityId: oppActivity.id,
         state: 'in_progress',
-        progressPct: 62,
-        capturedAreaM2: 15500,
+        progressPct: 64,
+        capturedAreaM2: 16000,
         targetAreaM2: 25000,
       },
     });
 
-    // Place 12 nearby players in recording status with coarsened points in the area
+    // 6. Place 12 nearby players in recording status around Neemrana, Rajasthan
     let idx = 0;
     for (const spec of [...opponentSpecs, ...nearbyExtraSpecs]) {
       const player = usersByKey.get(spec.username)!;
       const act = await client.activity.create({
         data: {
           userId: player.id,
-          type: idx % 3 === 0 ? 'ride' : 'run',
+          type: idx % 3 === 0 ? 'ride' : idx % 2 === 0 ? 'walk' : 'run',
           status: 'recording',
           clientActivityId: `11111111-1111-4000-8000-${String(idx + 1).padStart(12, '0')}`,
           distanceM: 1400 + idx * 120,
           durationS: 480 + idx * 30,
         },
       });
-      const lng = 77.59 + (idx % 4) * 0.014;
-      const lat = 12.955 + Math.floor(idx / 4) * 0.013;
+      const lng = 76.366 + (idx % 4) * 0.012;
+      const lat = 27.975 + Math.floor(idx / 4) * 0.01;
       await client.$executeRawUnsafe(
         `INSERT INTO activity_points (activity_id, seq, recorded_at, location, accuracy_m, speed_mps)
          VALUES ($1::uuid, 0, NOW(), ST_SetSRID(ST_MakePoint($2, $3), 4326), 8, 3.4)`,
@@ -393,14 +523,51 @@ export async function runSeed(client: PrismaClient = prisma): Promise<void> {
       );
       idx++;
     }
+
+    // 7. Friendships & notifications so social/notifications tabs are populated
+    await client.friendship.createMany({
+      data: [
+        { requesterId: atul.id, addresseeId: oppKiranId, status: 'accepted' },
+        { requesterId: oppRohanId, addresseeId: atul.id, status: 'accepted' },
+        { requesterId: atul.id, addresseeId: oppVikramId, status: 'accepted' },
+        { requesterId: oppDiyaId, addresseeId: atul.id, status: 'pending' },
+      ],
+      skipDuplicates: true,
+    });
+
+    await client.notification.createMany({
+      data: [
+        {
+          userId: atul.id,
+          type: 'territory_challenged',
+          title: 'RIICO Tech Sector is under attack',
+          body: '@maya_trail entered your Neemrana sector (64% progress).',
+          data: { territoryId: riicoId },
+        },
+        {
+          userId: atul.id,
+          type: 'territory_captured',
+          title: 'Bawri Stepwell captured',
+          body: '6-hour anti-revenge shield is active on your newly claimed Neemrana zone.',
+          data: { territoryId: bawriId },
+        },
+        {
+          userId: atul.id,
+          type: 'friend_request',
+          title: 'New friend request from @diya_pace',
+          body: 'Diya Kapoor challenged your Neemrana Zig-Zag Trail time.',
+          data: { userId: oppDiyaId },
+        },
+      ],
+    });
   }
 
-  // 5. Seed Achievements (Section 11)
+  // 8. Seed Achievements (Section 11)
   const achievementDefs = [
     {
       key: 'FIRST_TERRITORY',
       title: 'First Territory',
-      description: 'Claim your first closed-loop perimeter.',
+      description: 'Claim your first perimeter zone or route corridor.',
       rule: { metric: 'territories_count', target: 1 },
       icon: 'flag',
       xpReward: 150,
@@ -480,12 +647,13 @@ export async function runSeed(client: PrismaClient = prisma): Promise<void> {
     });
   }
 
-  // 6. Active season
-  const existingSeason = await client.season.findFirst({ where: { name: 'Season 1: Monsoon Grid' } });
+  // 9. Active season
+  await client.season.deleteMany({ where: { name: 'Season 1: Monsoon Grid' } });
+  const existingSeason = await client.season.findFirst({ where: { name: 'Season 1: Aravalli Grid' } });
   if (!existingSeason) {
     await client.season.create({
       data: {
-        name: 'Season 1: Monsoon Grid',
+        name: 'Season 1: Aravalli Grid',
         startsAt: new Date('2026-12-01T00:00:00Z'),
         endsAt: new Date('2027-02-28T23:59:59Z'),
       },
@@ -500,7 +668,7 @@ const isDirectRun =
 if (isDirectRun) {
   runSeed()
     .then(async () => {
-      process.stdout.write('Seed completed successfully.\n');
+      process.stdout.write('Neemrana seed completed successfully.\n');
       await prisma.$disconnect();
     })
     .catch(async (err) => {

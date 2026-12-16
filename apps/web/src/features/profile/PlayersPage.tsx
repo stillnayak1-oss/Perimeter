@@ -14,14 +14,14 @@ export function PlayersPage() {
   const [tab, setTab] = useState<'discover' | 'friends'>('discover');
   const [search, setSearch] = useState('');
   const [coords, setCoords] = useState<[number, number] | null>(() => {
-    if (USE_MOCKS) return [12.972, 77.615];
+    if (USE_MOCKS) return [27.988, 76.382];
     const saved = getSavedLocation();
     return saved ? [saved[1], saved[0]] : null;
   });
 
   useEffect(() => {
     if (USE_MOCKS || typeof navigator === 'undefined' || !('geolocation' in navigator)) {
-      if (!USE_MOCKS) setCoords((prev) => prev ?? [28.6139, 77.209]);
+      if (!USE_MOCKS) setCoords((prev) => prev ?? [27.988, 76.382]);
       return;
     }
     navigator.geolocation.getCurrentPosition(
@@ -29,7 +29,7 @@ export function PlayersPage() {
         saveLocation([pos.coords.longitude, pos.coords.latitude]);
         setCoords([pos.coords.latitude, pos.coords.longitude]);
       },
-      () => setCoords((prev) => prev ?? [28.6139, 77.209]),
+      () => setCoords((prev) => prev ?? [27.988, 76.382]),
       { enableHighAccuracy: false, timeout: 10000, maximumAge: 30_000 },
     );
   }, []);

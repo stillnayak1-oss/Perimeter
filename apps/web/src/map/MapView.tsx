@@ -94,7 +94,7 @@ export function MapView({
   const mapRef = useRef<maplibregl.Map | null>(null);
   const [webglError, setWebglError] = useState(false);
 
-  const initialCenter: [number, number] = center ?? currentLocation ?? [77.209, 28.6139];
+  const initialCenter: [number, number] = center ?? currentLocation ?? [76.382, 27.988];
   const hasCenteredRef = useRef(Boolean(center ?? currentLocation));
   const userInteractedRef = useRef(false);
 
@@ -389,10 +389,10 @@ export function MapView({
       coords.push([p.lng, p.lat]);
     }
 
-    let minLng = 77.16;
-    let maxLng = 77.26;
-    let minLat = 28.57;
-    let maxLat = 28.66;
+    let minLng = 76.35;
+    let maxLng = 76.415;
+    let minLat = 27.965;
+    let maxLat = 28.01;
 
     if (coords.length > 0) {
       const lngs = coords.map((c) => c[0]);

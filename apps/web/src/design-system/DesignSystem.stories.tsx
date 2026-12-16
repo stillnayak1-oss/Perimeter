@@ -56,14 +56,14 @@ export const AllStates = {
             ownerId: 'u1',
             ownerUsername: 'atul_runner',
             ownerDisplayName: 'Atul',
-            name: 'Indiranagar Core',
+            name: 'Neemrana Fort Core',
             areaM2: 4_820_000,
             status: 'active',
             ownershipClass: 'own',
             protectedUntil: null,
             lastExpandedAt: new Date().toISOString(),
             labelVisible: true,
-            centroid: [77.6412, 12.9716],
+            centroid: [76.382, 27.991],
           }}
         />
       </div>

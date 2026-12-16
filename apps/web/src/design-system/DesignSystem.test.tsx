@@ -41,19 +41,19 @@ describe('Design System primitives', () => {
           ownerId: 'u1',
           ownerUsername: 'atul_runner',
           ownerDisplayName: 'Atul',
-          name: 'Cubbon Perimeter',
+          name: 'Neemrana Fort Perimeter',
           areaM2: 12_840_000,
           status: 'under_attack',
           ownershipClass: 'under_attack',
           protectedUntil: null,
           lastExpandedAt: '2026-12-01T10:00:00.000Z',
           labelVisible: true,
-          centroid: [77.59, 12.97],
+          centroid: [76.382, 27.991],
         }}
         onSelect={onSelect}
       />,
     );
-    expect(screen.getByText('Cubbon Perimeter')).toBeInTheDocument();
+    expect(screen.getByText('Neemrana Fort Perimeter')).toBeInTheDocument();
     expect(screen.getByText('Under Attack')).toBeInTheDocument();
     expect(screen.getByText('12.84 km²')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button'));
