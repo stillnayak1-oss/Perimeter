@@ -91,11 +91,16 @@ export const territoryLabelLayer: LayerSpecification = {
   minzoom: 12.6,
   layout: {
     'text-field': [
-      'concat',
-      ['get', 'name'],
-      '\n',
-      ['to-string', ['/', ['round', ['/', ['get', 'areaM2'], 100000]], 10]],
-      ' km²',
+      'case',
+      ['<', ['get', 'areaM2'], 100000],
+      ['concat', ['get', 'name'], '\n', ['to-string', ['round', ['get', 'areaM2']]], ' m²'],
+      [
+        'concat',
+        ['get', 'name'],
+        '\n',
+        ['to-string', ['/', ['round', ['/', ['get', 'areaM2'], 100000]], 10]],
+        ' km²',
+      ],
     ],
     'text-size': 11,
     'text-allow-overlap': false,

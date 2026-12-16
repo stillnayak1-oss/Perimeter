@@ -60,4 +60,41 @@ describe('activityReducer state machine', () => {
     expect(state.phase).toBe('finished');
     expect(state.finishedResult?.id).toBe('act-1');
   });
+
+  it('tracks active wall-clock duration across pause/resume without MARK_UPLOADED resetting time', () => {
+    let state = activityReducer(initialActivityState, {
+      type: 'GPS_LOCKED',
+      accuracyM: 8,
+      location: [76.382, 27.988],
+    });
+    expect(state.initialLocation).toEqual([76.382, 27.988]);
+
+    state = activityReducer(state, {
+      type: 'START_RECORDING',
+      activityId: 'act-2',
+      clientActivityId: 'cid-2',
+      startedAt: '2026-12-16T06:00:00Z',
+    });
+    const t0 = state.activeSegmentStartedMs!;
+
+    state = activityReducer(state, { type: 'TICK_SECOND', nowMs: t0 + 12_000 });
+    expect(state.durationS).toBe(12);
+
+    // Server returning 0s before movement must not reset local stopwatch
+    state = activityReducer(state, {
+      type: 'MARK_UPLOADED',
+      seqMax: 0,
+      serverDistanceM: 0,
+      serverDurationS: 0,
+    });
+    expect(state.durationS).toBe(12);
+
+    // Pause for 30s -> active duration stays 12s
+    state = activityReducer(state, { type: 'PAUSE', nowMs: t0 + 15_000 });
+    expect(state.durationS).toBe(15);
+
+    state = activityReducer(state, { type: 'RESUME', nowMs: t0 + 45_000 });
+    state = activityReducer(state, { type: 'TICK_SECOND', nowMs: t0 + 55_000 });
+    expect(state.durationS).toBe(25);
+  });
 });

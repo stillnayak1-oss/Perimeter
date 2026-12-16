@@ -126,48 +126,94 @@ export class TerritoryEngineService {
     distanceM: number;
     defaultTerritoryName?: string;
   }): Promise<TerritoryDeltaOutcome> {
-    if (params.distanceM < territoryConfig.MIN_ROUTE_DISTANCE_M) {
+    if (params.points.length < 2 || params.distanceM < territoryConfig.MIN_ROUTE_DISTANCE_M) {
       return { territoryId: null, eventType: null, areaDeltaM2: 0, beforeGeoJson: null, afterGeoJson: null };
     }
 
     const loop = evaluateClosedLoop(params.points);
-    if (!loop.isClosed) {
-      return { territoryId: null, eventType: null, areaDeltaM2: 0, beforeGeoJson: null, afterGeoJson: null };
-    }
+    const orderedCoords = [...params.points]
+      .sort((a, b) => a.seq - b.seq)
+      .map((p) => [normalizeLongitude(p.lng), clampLatitude(p.lat)] as [number, number]);
 
     const lineGeoJson = JSON.stringify({
       type: 'LineString',
-      coordinates: loop.closedCoordinates,
+      coordinates: loop.isClosed ? loop.closedCoordinates : orderedCoords,
     });
 
     const outcome = await this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-      // Build valid simplified MultiPolygon from noded route line in PostGIS
-      const candidateRows = await tx.$queryRawUnsafe<
-        Array<{ geojson: string; area_m2: number }>
-      >(
-        `WITH raw_line AS (
-           SELECT ST_SetSRID(ST_GeomFromGeoJSON($1), 4326) AS g
-         ),
-         built AS (
-           SELECT ST_Multi(
-             ST_MakeValid(
-               ST_SimplifyPreserveTopology(
-                 ST_CollectionExtract(ST_BuildArea(ST_UnaryUnion(g)), 3),
-                 $2::float8
-               )
-             )
-           ) AS poly
-           FROM raw_line
-         )
-         SELECT ST_AsGeoJSON(poly) AS geojson,
-                ST_Area(poly::geography)::float8 AS area_m2
-         FROM built
-         WHERE poly IS NOT NULL AND NOT ST_IsEmpty(poly) AND ST_IsValid(poly)`,
-        lineGeoJson,
-        territoryConfig.SIMPLIFY_TOLERANCE_DEG,
-      );
+      let candidate: { geojson: string; area_m2: number } | undefined;
 
-      const candidate = candidateRows[0];
+      // 1. If the route formed a closed loop, try extracting the enclosed polygon area first
+      if (loop.isClosed) {
+        const closedRows = await tx.$queryRawUnsafe<
+          Array<{ geojson: string; area_m2: number }>
+        >(
+          `WITH raw_line AS (
+             SELECT ST_SetSRID(ST_GeomFromGeoJSON($1), 4326) AS g
+           ),
+           built AS (
+             SELECT ST_Multi(
+               ST_MakeValid(
+                 ST_SimplifyPreserveTopology(
+                   ST_CollectionExtract(ST_BuildArea(ST_UnaryUnion(g)), 3),
+                   $2::float8
+                 )
+               )
+             ) AS poly
+             FROM raw_line
+           )
+           SELECT ST_AsGeoJSON(poly) AS geojson,
+                  ST_Area(poly::geography)::float8 AS area_m2
+           FROM built
+           WHERE poly IS NOT NULL AND NOT ST_IsEmpty(poly) AND ST_IsValid(poly)`,
+          lineGeoJson,
+          territoryConfig.SIMPLIFY_TOLERANCE_DEG,
+        );
+        if (closedRows[0] && closedRows[0].area_m2 >= territoryConfig.MIN_TERRITORY_AREA_M2) {
+          candidate = closedRows[0];
+        }
+      }
+
+      // 2. For straight lines, open curves, zig-zags, or degenerate self-touching tracks,
+      //    buffer the route into a geographic corridor polygon (meters)
+      if (!candidate) {
+        const openLineGeoJson = JSON.stringify({
+          type: 'LineString',
+          coordinates: orderedCoords,
+        });
+        const corridorRows = await tx.$queryRawUnsafe<
+          Array<{ geojson: string; area_m2: number }>
+        >(
+          `WITH raw_line AS (
+             SELECT ST_SetSRID(ST_GeomFromGeoJSON($1), 4326) AS g
+           ),
+           built AS (
+             SELECT ST_Multi(
+               ST_MakeValid(
+                 ST_SimplifyPreserveTopology(
+                   ST_MakeValid(
+                     ST_CollectionExtract(
+                       ST_Buffer(g::geography, $2::float8)::geometry,
+                       3
+                     )
+                   ),
+                   $3::float8
+                 )
+               )
+             ) AS poly
+             FROM raw_line
+           )
+           SELECT ST_AsGeoJSON(poly) AS geojson,
+                  ST_Area(poly::geography)::float8 AS area_m2
+           FROM built
+           WHERE poly IS NOT NULL AND NOT ST_IsEmpty(poly) AND ST_IsValid(poly)`,
+          openLineGeoJson,
+          territoryConfig.ROUTE_CORRIDOR_RADIUS_M,
+          territoryConfig.SIMPLIFY_TOLERANCE_DEG,
+        );
+        candidate = corridorRows[0];
+      }
+
       if (!candidate || candidate.area_m2 < territoryConfig.MIN_TERRITORY_AREA_M2) {
         return {
           territoryId: null,

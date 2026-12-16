@@ -36,7 +36,8 @@ describe('Health & Config endpoints', () => {
     const configRes = await app.inject({ method: 'GET', url: '/v1/config' });
     expect(configRes.statusCode).toBe(200);
     expect(configRes.json().data.territoryRules.loopCloseToleranceM).toBe(50);
-    expect(configRes.json().data.territoryRules.minTerritoryAreaM2).toBe(5000);
+    expect(configRes.json().data.territoryRules.minTerritoryAreaM2).toBe(500);
+    expect(configRes.json().data.territoryRules.minRouteDistanceM).toBe(50);
 
     await app.close();
   });

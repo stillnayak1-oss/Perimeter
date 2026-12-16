@@ -27,6 +27,7 @@ import {
   TerritoryMiniMap,
 } from '@/design-system';
 import { formatArea } from '@/lib/formatters';
+import { bboxAround, getSavedLocation, saveLocation } from '@/lib/geo';
 import { useActivityStore } from '@/features/activity/activityStore';
 import { useAuthStore } from '@/features/auth/authStore';
 import { MapLegend } from '@/map/MapLegend';
@@ -50,7 +51,7 @@ const EMPTY_COLLECTION: TerritoryFeatureCollection = {
 };
 
 function centerFromBbox(bboxStr: string): [number, number] {
-  const [minLng = 77.57, minLat = 12.92, maxLng = 77.66, maxLat = 13.0] = bboxStr
+  const [minLng = 77.209, minLat = 28.6139, maxLng = 77.299, maxLat = 28.7039] = bboxStr
     .split(',')
     .map(Number);
   return [(minLng + maxLng) / 2, (minLat + maxLat) / 2];
@@ -64,14 +65,25 @@ export function MapPage() {
   const realtime = useRealtime();
   const mapRef = useRef<maplibregl.Map | null>(null);
 
-  const [bbox, setBbox] = useState('77.57,12.92,77.66,13.00');
-  const [zoom, setZoom] = useState(13.2);
+  const initialLocation = useMemo<[number, number] | null>(() => {
+    if (USE_MOCKS) return MOCK_CURRENT_LOCATION;
+    const lastPt = activityPoints[activityPoints.length - 1];
+    if (lastPt) return [lastPt.lng, lastPt.lat];
+    return getSavedLocation();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const [userLocation, setUserLocation] = useState<[number, number] | null>(initialLocation);
+  const [locationStatus, setLocationStatus] = useState<'ready' | 'locating' | 'denied'>(
+    initialLocation || USE_MOCKS ? 'ready' : 'locating',
+  );
+  const [bbox, setBbox] = useState<string | null>(() => {
+    if (USE_MOCKS) return '77.57,12.92,77.66,13.00';
+    return initialLocation ? bboxAround(initialLocation[0], initialLocation[1]) : null;
+  });
+  const [zoom, setZoom] = useState(13.8);
   const [searchQuery, setSearchQuery] = useState('');
   const [filterClass, setFilterClass] = useState('all');
   const [activityFilter, setActivityFilter] = useState('all');
-  const [userLocation, setUserLocation] = useState<[number, number] | null>(
-    USE_MOCKS ? MOCK_CURRENT_LOCATION : null,
-  );
   const [layers, setLayers] = useState<MapLayerVisibility>({
     territories: true,
     players: true,
@@ -83,19 +95,51 @@ export function MapPage() {
   const [renameValue, setRenameValue] = useState('');
   const [renaming, setRenaming] = useState(false);
 
-  // Center map on user's live location on initial load when not in mock mode
+  // Center map on user's live location on load & track movement when not in mock mode
   useEffect(() => {
-    if (USE_MOCKS || typeof navigator === 'undefined' || !('geolocation' in navigator)) return;
+    if (USE_MOCKS || typeof navigator === 'undefined' || !('geolocation' in navigator)) {
+      if (!USE_MOCKS) {
+        setLocationStatus('denied');
+        setBbox((prev) => prev ?? bboxAround(77.209, 28.6139));
+      }
+      return;
+    }
+
+    let firstFixApplied = Boolean(initialLocation);
+    const applyCoords = (coords: [number, number]) => {
+      saveLocation(coords);
+      setUserLocation(coords);
+      setLocationStatus('ready');
+      if (!firstFixApplied) {
+        firstFixApplied = true;
+        const nextBbox = bboxAround(coords[0], coords[1]);
+        setBbox(nextBbox);
+        realtime.subscribeMapBbox(nextBbox);
+        mapRef.current?.flyTo({ center: coords, zoom: 14.2 });
+      }
+    };
+
+    const onError = () => {
+      setLocationStatus((prev) => (prev === 'ready' ? 'ready' : 'denied'));
+      setBbox((prev) => prev ?? bboxAround(77.209, 28.6139));
+    };
+
     navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        const coords: [number, number] = [pos.coords.longitude, pos.coords.latitude];
-        setUserLocation(coords);
-        mapRef.current?.flyTo({ center: coords, zoom: 13.8 });
-      },
-      () => {},
-      { enableHighAccuracy: false, timeout: 4000 },
+      (pos) => applyCoords([pos.coords.longitude, pos.coords.latitude]),
+      onError,
+      { enableHighAccuracy: true, timeout: 12000, maximumAge: 30_000 },
     );
-  }, []);
+
+    const watchId = navigator.geolocation.watchPosition(
+      (pos) => applyCoords([pos.coords.longitude, pos.coords.latitude]),
+      () => {},
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 10_000 },
+    );
+
+    return () => {
+      navigator.geolocation.clearWatch(watchId);
+    };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const settingsQuery = useQuery({
     queryKey: queryKeys.settings,
@@ -103,21 +147,24 @@ export function MapPage() {
   });
 
   const territoriesQuery = useQuery({
-    queryKey: queryKeys.mapTerritories(bbox, zoom),
+    queryKey: queryKeys.mapTerritories(bbox ?? 'pending', zoom),
+    enabled: USE_MOCKS || Boolean(bbox),
     placeholderData: keepPreviousData,
     queryFn: async () => {
       if (USE_MOCKS) return MOCK_TERRITORIES_COLLECTION;
-      return apiClient.getMapTerritories({ bbox, zoom });
+      return apiClient.getMapTerritories({ bbox: bbox!, zoom });
     },
   });
 
   const [mapCenterLng, mapCenterLat] = useMemo(() => {
     if (userLocation) return userLocation;
-    return centerFromBbox(bbox);
+    if (bbox) return centerFromBbox(bbox);
+    return [77.209, 28.6139];
   }, [bbox, userLocation]);
 
   const nearbyQuery = useQuery({
     queryKey: queryKeys.nearbyPlayers(mapCenterLat, mapCenterLng),
+    enabled: USE_MOCKS || Boolean(bbox),
     queryFn: async () => {
       if (USE_MOCKS) return MOCK_NEARBY_PLAYERS;
       return apiClient.getNearbyPlayers({ lat: mapCenterLat, lng: mapCenterLng, radius: 5000 });
@@ -224,11 +271,19 @@ export function MapPage() {
                 return;
               }
               if ('geolocation' in navigator) {
-                navigator.geolocation.getCurrentPosition((pos) => {
-                  const coords: [number, number] = [pos.coords.longitude, pos.coords.latitude];
-                  setUserLocation(coords);
-                  mapRef.current?.flyTo({ center: coords, zoom: 14.5 });
-                });
+                setLocationStatus('locating');
+                navigator.geolocation.getCurrentPosition(
+                  (pos) => {
+                    const coords: [number, number] = [pos.coords.longitude, pos.coords.latitude];
+                    saveLocation(coords);
+                    setUserLocation(coords);
+                    setLocationStatus('ready');
+                    setBbox(bboxAround(coords[0], coords[1]));
+                    mapRef.current?.flyTo({ center: coords, zoom: 14.5 });
+                  },
+                  () => setLocationStatus('denied'),
+                  { enableHighAccuracy: true, timeout: 12000 },
+                );
               }
             }}
           />
@@ -270,6 +325,12 @@ export function MapPage() {
         </div>
 
         <div className="pointer-events-auto flex items-start gap-2">
+          {!USE_MOCKS && locationStatus === 'locating' && (
+            <StatusIndicator status="syncing" label="Locating GPS" />
+          )}
+          {!USE_MOCKS && locationStatus === 'denied' && (
+            <StatusIndicator status="gps_weak" label="GPS permission needed" />
+          )}
           {territoriesQuery.isFetching && <StatusIndicator status="syncing" label="Updating grid" />}
           {territoriesQuery.isError && !USE_MOCKS && (
             <StatusIndicator status="error" label="Map unavailable" />
@@ -312,6 +373,8 @@ export function MapPage() {
           nearbyPlayers={nearbyQuery.data ?? []}
           activeRoute={activeRouteGeoJson}
           currentLocation={userLocation}
+          center={userLocation ?? undefined}
+          zoom={zoom}
           showTerritories={layers.territories}
           showPlayers={layers.players}
           showRoute={layers.route}

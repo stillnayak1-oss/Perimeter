@@ -159,6 +159,7 @@ export type BatchPointsRequest = z.infer<typeof BatchPointsRequestSchema>;
 
 export const FinishActivityRequestSchema = z.object({
   endedAt: z.string().datetime().optional(),
+  durationS: z.number().int().min(0).max(86_400 * 7).optional(),
   points: z.array(GpsPointInputSchema).max(2000).optional(),
 });
 export type FinishActivityRequest = z.infer<typeof FinishActivityRequestSchema>;

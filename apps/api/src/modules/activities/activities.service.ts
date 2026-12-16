@@ -289,6 +289,7 @@ export class ActivitiesService {
     activityId: string,
     trailingPoints?: GpsPointInput[],
     endedAtStr?: string,
+    clientDurationS?: number,
   ): Promise<ActivityDto> {
     const activity = await this.prisma.activity.findFirst({ where: { id: activityId, userId } });
     if (!activity) {
@@ -312,6 +313,24 @@ export class ActivitiesService {
     const points = await this.loadPoints(activityId);
     const analysis = this.antiCheat.analyze(activity.type, points);
     const endedAt = endedAtStr ? new Date(endedAtStr) : new Date();
+    const wallClockS = Math.max(
+      0,
+      Math.round((endedAt.getTime() - activity.startedAt.getTime()) / 1000),
+    );
+    const finalDurationS =
+      clientDurationS !== undefined && clientDurationS > 0
+        ? wallClockS > 0
+          ? Math.min(wallClockS, clientDurationS)
+          : clientDurationS
+        : Math.max(analysis.durationS, points.length >= 2 ? analysis.durationS : wallClockS);
+    const finalAvgSpeedMps =
+      finalDurationS > 0
+        ? Number((analysis.distanceM / finalDurationS).toFixed(2))
+        : analysis.avgSpeedMps;
+    const finalAvgPaceSecPerKm =
+      finalAvgSpeedMps && finalAvgSpeedMps > 0.2
+        ? Math.round(1000 / finalAvgSpeedMps)
+        : analysis.avgPaceSecPerKm;
     const finalStatus = analysis.isFlagged ? 'flagged' : 'finished';
 
     // Store route LineString if >= 2 points
@@ -336,9 +355,9 @@ export class ActivitiesService {
         finalStatus,
         endedAt,
         analysis.distanceM,
-        analysis.durationS,
-        analysis.avgPaceSecPerKm,
-        analysis.avgSpeedMps,
+        finalDurationS,
+        finalAvgPaceSecPerKm,
+        finalAvgSpeedMps,
         lineGeoJson,
         analysis.trustScore,
         activityId,
@@ -350,9 +369,9 @@ export class ActivitiesService {
           status: finalStatus,
           endedAt,
           distanceM: analysis.distanceM,
-          durationS: analysis.durationS,
-          avgPaceSecPerKm: analysis.avgPaceSecPerKm,
-          avgSpeedMps: analysis.avgSpeedMps,
+          durationS: finalDurationS,
+          avgPaceSecPerKm: finalAvgPaceSecPerKm,
+          avgSpeedMps: finalAvgSpeedMps,
           trustScore: analysis.trustScore,
           isSynced: true,
         },

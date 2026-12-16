@@ -90,6 +90,7 @@ export function registerActivitiesRoutes(
         id,
         body.points,
         body.endedAt,
+        body.durationS,
       );
       return { data };
     },

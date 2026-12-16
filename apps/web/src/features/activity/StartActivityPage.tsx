@@ -13,6 +13,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { apiClient, USE_MOCKS } from '@/api/client';
 import { ActivityMetric, Button, StatusIndicator } from '@/design-system';
+import { getSavedLocation, saveLocation } from '@/lib/geo';
 import { useActivityStore } from './activityStore';
 
 const MODES: Array<{
@@ -58,12 +59,27 @@ export function StartActivityPage() {
 
     if (typeof navigator !== 'undefined' && 'geolocation' in navigator) {
       navigator.geolocation.getCurrentPosition(
-        (pos) => dispatch({ type: 'GPS_LOCKED', accuracyM: Math.round(pos.coords.accuracy) }),
-        () => dispatch({ type: 'GPS_LOCKED', accuracyM: 8 }),
-        { enableHighAccuracy: true, timeout: 4000 },
+        (pos) => {
+          const coords: [number, number] = [pos.coords.longitude, pos.coords.latitude];
+          saveLocation(coords);
+          dispatch({
+            type: 'GPS_LOCKED',
+            accuracyM: Math.round(pos.coords.accuracy),
+            location: coords,
+          });
+        },
+        () => {
+          const saved = getSavedLocation();
+          dispatch({
+            type: 'GPS_LOCKED',
+            accuracyM: 25,
+            ...(saved ? { location: saved } : {}),
+          });
+        },
+        { enableHighAccuracy: true, timeout: 10000, maximumAge: 15_000 },
       );
     } else {
-      dispatch({ type: 'GPS_LOCKED', accuracyM: 8 });
+      dispatch({ type: 'GPS_LOCKED', accuracyM: 25 });
     }
   }, [dispatch, machine.phase, navigate]);
 

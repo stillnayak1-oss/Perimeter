@@ -36,6 +36,7 @@ export interface MapViewProps {
   mapStyle?: 'tactical_dark' | 'obsidian' | 'satellite_hybrid';
   center?: [number, number];
   zoom?: number;
+  followLocation?: boolean;
   onViewportChange?: (bbox: string, zoom: number) => void;
   onSelectTerritory?: (territory: TerritoryFeatureProperties) => void;
   onSelectPlayer?: (player: NearbyPlayerDto) => void;
@@ -81,8 +82,9 @@ export function MapView({
   showPlayers = true,
   showRoute = true,
   mapStyle = 'tactical_dark',
-  center = [77.615, 12.972],
-  zoom = 13.2,
+  center,
+  zoom = 13.8,
+  followLocation = false,
   onViewportChange,
   onSelectTerritory,
   onSelectPlayer,
@@ -92,8 +94,24 @@ export function MapView({
   const mapRef = useRef<maplibregl.Map | null>(null);
   const [webglError, setWebglError] = useState(false);
 
+  const initialCenter: [number, number] = center ?? currentLocation ?? [77.209, 28.6139];
+  const hasCenteredRef = useRef(Boolean(center ?? currentLocation));
+  const userInteractedRef = useRef(false);
+
+  const territoriesRef = useRef(territories);
+  territoriesRef.current = territories;
+  const showTerritoriesRef = useRef(showTerritories);
+  showTerritoriesRef.current = showTerritories;
   const nearbyRef = useRef(nearbyPlayers);
   nearbyRef.current = nearbyPlayers;
+  const showPlayersRef = useRef(showPlayers);
+  showPlayersRef.current = showPlayers;
+  const activeRouteRef = useRef(activeRoute);
+  activeRouteRef.current = activeRoute;
+  const showRouteRef = useRef(showRoute);
+  showRouteRef.current = showRoute;
+  const currentLocationRef = useRef(currentLocation);
+  currentLocationRef.current = currentLocation;
   const selectTerritoryRef = useRef(onSelectTerritory);
   selectTerritoryRef.current = onSelectTerritory;
   const selectPlayerRef = useRef(onSelectPlayer);
@@ -107,7 +125,7 @@ export function MapView({
       map = new maplibregl.Map({
         container: containerRef.current,
         style: resolveMapStyleUrl(mapStyle),
-        center,
+        center: initialCenter,
         zoom,
         attributionControl: false,
       });
@@ -119,6 +137,13 @@ export function MapView({
     mapRef.current = map;
     if (mapRefOut) mapRefOut.current = map;
 
+    map.on('dragstart', () => {
+      userInteractedRef.current = true;
+    });
+    map.on('zoomstart', (ev) => {
+      if (ev?.originalEvent) userInteractedRef.current = true;
+    });
+
     map.on('error', (ev) => {
       // If style fails to load offline, keep interactive fallback gracefully
       if (ev?.error && String(ev.error).toLowerCase().includes('webgl')) {
@@ -127,10 +152,13 @@ export function MapView({
     });
 
     const addSourcesAndLayers = () => {
+      const terrData = showTerritoriesRef.current
+        ? territoriesRef.current
+        : { type: 'FeatureCollection', features: [] };
       if (!map.getSource(TERRITORY_SOURCE_ID)) {
         map.addSource(TERRITORY_SOURCE_ID, {
           type: 'geojson',
-          data: territories as never,
+          data: terrData as never,
         });
         map.addLayer(territoryFillLayer);
         map.addLayer(territoryOutlineOwnLayer);
@@ -139,26 +167,55 @@ export function MapView({
         map.addLayer(territoryLabelLayer);
       }
 
+      const playersData = {
+        type: 'FeatureCollection',
+        features: showPlayersRef.current
+          ? nearbyRef.current.map((p) => ({
+              type: 'Feature',
+              geometry: { type: 'Point', coordinates: [p.lng, p.lat] },
+              properties: { id: p.id, username: p.username },
+            }))
+          : [],
+      };
       if (!map.getSource(PLAYERS_SOURCE_ID)) {
         map.addSource(PLAYERS_SOURCE_ID, {
           type: 'geojson',
-          data: { type: 'FeatureCollection', features: [] },
+          data: playersData as never,
         });
         map.addLayer(nearbyPlayersLayer);
       }
 
+      const routeData =
+        showRouteRef.current && activeRouteRef.current
+          ? {
+              type: 'FeatureCollection',
+              features: [{ type: 'Feature', geometry: activeRouteRef.current as never, properties: {} }],
+            }
+          : { type: 'FeatureCollection', features: [] };
       if (!map.getSource(ROUTE_SOURCE_ID)) {
         map.addSource(ROUTE_SOURCE_ID, {
           type: 'geojson',
-          data: { type: 'FeatureCollection', features: [] },
+          data: routeData as never,
         });
         map.addLayer(activeRouteLayer);
       }
 
+      const locData = currentLocationRef.current
+        ? {
+            type: 'FeatureCollection',
+            features: [
+              {
+                type: 'Feature',
+                geometry: { type: 'Point', coordinates: currentLocationRef.current },
+                properties: {},
+              },
+            ],
+          }
+        : { type: 'FeatureCollection', features: [] };
       if (!map.getSource(LOCATION_SOURCE_ID)) {
         map.addSource(LOCATION_SOURCE_ID, {
           type: 'geojson',
-          data: { type: 'FeatureCollection', features: [] },
+          data: locData as never,
         });
         map.addLayer(currentLocationHaloLayer);
         map.addLayer(currentLocationCoreLayer);
@@ -208,6 +265,10 @@ export function MapView({
       }, 220);
     };
 
+    map.on('load', () => {
+      addSourcesAndLayers();
+      emitBounds();
+    });
     map.on('moveend', emitBounds);
 
     return () => {
@@ -292,19 +353,68 @@ export function MapView({
           : { type: 'FeatureCollection', features: [] },
       );
     }
-  }, [currentLocation]);
+
+    if (currentLocation) {
+      if (!hasCenteredRef.current && !userInteractedRef.current) {
+        hasCenteredRef.current = true;
+        map.jumpTo({ center: currentLocation, zoom: Math.max(map.getZoom(), 14.2) });
+      } else if (followLocation && !userInteractedRef.current) {
+        map.easeTo({ center: currentLocation, duration: 600 });
+      }
+    }
+  }, [currentLocation, followLocation]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !center) return;
+    if (!hasCenteredRef.current && !userInteractedRef.current) {
+      hasCenteredRef.current = true;
+      map.jumpTo({ center, zoom: Math.max(map.getZoom(), zoom) });
+    }
+  }, [center, zoom]);
 
   const fallbackSvg = useMemo(() => {
-    const minLng = 77.575;
-    const maxLng = 77.66;
-    const minLat = 12.93;
-    const maxLat = 12.998;
+    const coords: Array<[number, number]> = [];
+    if (currentLocation) coords.push(currentLocation);
+    if (center) coords.push(center);
+    if (activeRoute?.type === 'LineString') {
+      for (const pt of activeRoute.coordinates as number[][]) {
+        if (typeof pt[0] === 'number' && typeof pt[1] === 'number') coords.push([pt[0], pt[1]]);
+      }
+    }
+    for (const f of territories.features) {
+      coords.push(f.properties.centroid);
+    }
+    for (const p of nearbyPlayers) {
+      coords.push([p.lng, p.lat]);
+    }
+
+    let minLng = 77.16;
+    let maxLng = 77.26;
+    let minLat = 28.57;
+    let maxLat = 28.66;
+
+    if (coords.length > 0) {
+      const lngs = coords.map((c) => c[0]);
+      const lats = coords.map((c) => c[1]);
+      const rawMinLng = Math.min(...lngs);
+      const rawMaxLng = Math.max(...lngs);
+      const rawMinLat = Math.min(...lats);
+      const rawMaxLat = Math.max(...lats);
+      const padLng = Math.max(0.015, (rawMaxLng - rawMinLng) * 0.25);
+      const padLat = Math.max(0.015, (rawMaxLat - rawMinLat) * 0.25);
+      minLng = rawMinLng - padLng;
+      maxLng = rawMaxLng + padLng;
+      minLat = rawMinLat - padLat;
+      maxLat = rawMaxLat + padLat;
+    }
+
     const project = (lng: number, lat: number): [number, number] => [
-      ((lng - minLng) / (maxLng - minLng)) * 1000,
-      620 - ((lat - minLat) / (maxLat - minLat)) * 620,
+      ((lng - minLng) / Math.max(0.0001, maxLng - minLng)) * 1000,
+      620 - ((lat - minLat) / Math.max(0.0001, maxLat - minLat)) * 620,
     ];
     return { project };
-  }, []);
+  }, [activeRoute, center, currentLocation, nearbyPlayers, territories.features]);
 
   if (webglError) {
     // Rich interactive vector tactical map fallback when WebGL is unavailable

@@ -13,7 +13,7 @@ import {
   TerritoryMiniMap,
 } from '@/design-system';
 import { formatArea, formatDistance, formatDuration, formatPace } from '@/lib/formatters';
-import { MOCK_ACTIVITIES, MOCK_TERRITORY_FEATURES } from '@/mocks/mockWorld';
+import { MOCK_ACTIVITIES, MOCK_SETTINGS, MOCK_TERRITORY_FEATURES } from '@/mocks/mockWorld';
 import { useActivityStore } from './activityStore';
 
 export function ActivityResultPage() {
@@ -21,6 +21,12 @@ export function ActivityResultPage() {
   const location = useLocation();
   const navigate = useNavigate();
   const resetMachine = useActivityStore((s) => s.dispatch);
+
+  const settingsQuery = useQuery({
+    queryKey: queryKeys.settings,
+    queryFn: async () => (USE_MOCKS ? MOCK_SETTINGS : apiClient.getSettings()),
+  });
+  const units = settingsQuery.data?.units ?? 'metric';
 
   const stateActivity = (location.state as { activity?: ActivityDto } | null)?.activity;
 
@@ -81,7 +87,7 @@ export function ActivityResultPage() {
           ACTIVITY COMPLETE · {activity.type.toUpperCase()}
         </p>
         <h1 className="mt-1 text-2xl font-bold">
-          {isFlagged ? 'Activity under review' : `${formatDistance(activity.distanceM)} Logged`}
+          {isFlagged ? 'Activity under review' : `${formatDistance(activity.distanceM, units)} Logged`}
         </h1>
         <p className="mt-1 text-xs text-text-muted">
           {isFlagged
@@ -94,7 +100,7 @@ export function ActivityResultPage() {
         <div className="mt-4 flex flex-wrap justify-center gap-2">
           {activity.territoryDeltaM2 ? (
             <Badge tone="player" icon={<Sparkles className="h-3.5 w-3.5" />}>
-              Territory gained +{formatArea(activity.territoryDeltaM2)}
+              Territory gained +{formatArea(activity.territoryDeltaM2, units)}
             </Badge>
           ) : null}
           {expansionPct !== null && expansionPct > 0 && (
@@ -110,9 +116,9 @@ export function ActivityResultPage() {
       </div>
 
       <div className="grid grid-cols-3 gap-3">
-        <StatCard label="Distance" value={formatDistance(activity.distanceM)} />
+        <StatCard label="Distance" value={formatDistance(activity.distanceM, units)} />
         <StatCard label="Duration" value={formatDuration(activity.durationS)} />
-        <StatCard label="Pace" value={formatPace(activity.avgPaceSecPerKm)} />
+        <StatCard label="Pace" value={formatPace(activity.avgPaceSecPerKm, units)} />
       </div>
 
       {/* Before -> After Territory Preview (§20) */}

@@ -419,11 +419,11 @@ export class CaptureService {
     const ringCoords =
       loop.closedCoordinates.length >= 4
         ? loop.closedCoordinates
-        : params.points.length >= 3
-          ? [...params.points.map((p) => [p.lng, p.lat] as [number, number]), [params.points[0]!.lng, params.points[0]!.lat]]
+        : params.points.length >= 2
+          ? params.points.map((p) => [p.lng, p.lat] as [number, number])
           : [];
 
-    if (ringCoords.length < 4) {
+    if (ringCoords.length < 2) {
       if (params.isFinishing) {
         return this.abortCapture(params.attackerId, activeAttempts[0]!.id);
       }
@@ -443,8 +443,19 @@ export class CaptureService {
       const overlapRows = await tx.$queryRawUnsafe<
         Array<{ overlap_geojson: string | null; overlap_area_m2: number }>
       >(
-        `WITH candidate AS (
-           SELECT ST_Multi(ST_MakeValid(ST_CollectionExtract(ST_BuildArea(ST_UnaryUnion(ST_SetSRID(ST_GeomFromGeoJSON($1), 4326))), 3))) AS poly
+        `WITH raw_line AS (
+           SELECT ST_SetSRID(ST_GeomFromGeoJSON($1), 4326) AS g
+         ),
+         closed_poly AS (
+           SELECT ST_Multi(ST_MakeValid(ST_CollectionExtract(ST_BuildArea(ST_UnaryUnion(g)), 3))) AS poly
+           FROM raw_line
+         ),
+         candidate AS (
+           SELECT CASE
+                    WHEN poly IS NOT NULL AND NOT ST_IsEmpty(poly) THEN poly
+                    ELSE ST_Multi(ST_MakeValid(ST_CollectionExtract(ST_Buffer(raw_line.g::geography, $3::float8)::geometry, 3)))
+                  END AS poly
+           FROM raw_line, closed_poly
          ),
          inter AS (
            SELECT ST_Multi(ST_MakeValid(ST_CollectionExtract(ST_Intersection(t.geom, candidate.poly), 3))) AS g
@@ -456,6 +467,7 @@ export class CaptureService {
          FROM inter`,
         lineGeoJson,
         attempt.territoryId,
+        territoryConfig.ROUTE_CORRIDOR_RADIUS_M,
       );
 
       const overlapAreaM2 = Number(overlapRows[0]?.overlap_area_m2 ?? 0);

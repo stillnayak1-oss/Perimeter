@@ -8,10 +8,12 @@ import { queryKeys } from '@/api/queryKeys';
 import { ActivityMetric, Badge, Button, Skeleton, StatusIndicator } from '@/design-system';
 import { useAuthStore } from '@/features/auth/authStore';
 import { formatDistance, formatDuration, formatPace } from '@/lib/formatters';
+import { bboxAround, getSavedLocation, haversineMeters, saveLocation } from '@/lib/geo';
 import {
   MOCK_ATUL_USER,
   MOCK_CURRENT_LOCATION,
   MOCK_LIVE_ROUTE,
+  MOCK_SETTINGS,
   MOCK_TERRITORIES_COLLECTION,
 } from '@/mocks/mockWorld';
 import { useConnectivityStore } from '@/offline/connectivityStore';
@@ -33,24 +35,30 @@ const SIM_LOOP: Array<[number, number]> = [
   [77.593, 12.974],
 ];
 
-function approxDistM(lat1: number, lng1: number, lat2: number, lng2: number): number {
-  const dLat = (lat2 - lat1) * 111_111;
-  const dLng = (lng2 - lng1) * 111_111 * Math.cos((lat1 * Math.PI) / 180);
-  return Math.hypot(dLat, dLng);
-}
-
 export function ActiveActivityPage() {
   const navigate = useNavigate();
   const { machine, dispatch } = useActivityStore();
   const viewer = useAuthStore((s) => s.user);
   const realtime = useRealtime();
   const setPendingCount = useConnectivityStore((s) => s.setPendingCount);
-  const seqRef = useRef(0);
+  const simSeqRef = useRef(0);
 
+  const settingsQuery = useQuery({
+    queryKey: queryKeys.settings,
+    queryFn: async () => (USE_MOCKS ? MOCK_SETTINGS : apiClient.getSettings()),
+  });
+  const units = settingsQuery.data?.units ?? 'metric';
+
+  const fallbackSavedLocation = useMemo(() => (USE_MOCKS ? null : getSavedLocation()), []);
   const lastPoint = machine.points[machine.points.length - 1];
-  const liveBbox = lastPoint
-    ? `${(lastPoint.lng - 0.03).toFixed(4)},${(lastPoint.lat - 0.03).toFixed(4)},${(lastPoint.lng + 0.03).toFixed(4)},${(lastPoint.lat + 0.03).toFixed(4)}`
-    : null;
+  const currentPos: [number, number] | null = useMemo(() => {
+    if (lastPoint) return [lastPoint.lng, lastPoint.lat];
+    if (machine.initialLocation) return machine.initialLocation;
+    if (fallbackSavedLocation) return fallbackSavedLocation;
+    return USE_MOCKS ? MOCK_CURRENT_LOCATION : null;
+  }, [fallbackSavedLocation, lastPoint, machine.initialLocation]);
+
+  const liveBbox = currentPos ? bboxAround(currentPos[0], currentPos[1], 0.03) : null;
 
   const territoriesQuery = useQuery({
     queryKey: queryKeys.mapTerritories(liveBbox ?? 'default', 14),
@@ -84,25 +92,35 @@ export function ActiveActivityPage() {
     };
   }, [machine.phase]);
 
-  // 1s timer tick
+  // Wall-clock synced 1s timer tick (resilient to background throttling)
   useEffect(() => {
     if (machine.phase !== 'recording') return;
+    dispatch({ type: 'TICK_SECOND' });
     const id = setInterval(() => dispatch({ type: 'TICK_SECOND' }), 1000);
-    return () => clearInterval(id);
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        dispatch({ type: 'TICK_SECOND' });
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      clearInterval(id);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
   }, [dispatch, machine.phase]);
 
   // Mock route progression for visual live-map demo when USE_MOCKS is active
   useEffect(() => {
     if (!USE_MOCKS || machine.phase !== 'recording') return;
     const simTimer = setInterval(() => {
-      const idx = seqRef.current % SIM_LOOP.length;
+      const idx = simSeqRef.current % SIM_LOOP.length;
       const [lng, lat] = SIM_LOOP[idx]!;
       const prev = useActivityStore.getState().machine.points.slice(-1)[0];
-      const deltaM = prev ? Math.max(48, approxDistM(prev.lat, prev.lng, lat, lng)) : 65;
+      const deltaM = prev ? Math.max(48, haversineMeters(prev.lat, prev.lng, lat, lng)) : 65;
       dispatch({
         type: 'ADD_POINT',
         point: {
-          seq: seqRef.current++,
+          seq: simSeqRef.current++,
           recordedAt: new Date().toISOString(),
           lat,
           lng,
@@ -121,32 +139,82 @@ export function ActiveActivityPage() {
 
     let watchId: number | null = null;
     if ('geolocation' in navigator) {
-      watchId = navigator.geolocation.watchPosition(
-        (pos) => {
-          const prev = machine.points[machine.points.length - 1];
-          const deltaM = prev
-            ? approxDistM(prev.lat, prev.lng, pos.coords.latitude, pos.coords.longitude)
-            : 0;
+      const handlePosition = (pos: GeolocationPosition) => {
+        const current = useActivityStore.getState().machine;
+        if (current.phase !== 'recording') return;
+
+        const lat = pos.coords.latitude;
+        const lng = pos.coords.longitude;
+        const accuracyM = Math.max(1, Math.round(pos.coords.accuracy || 10));
+        saveLocation([lng, lat]);
+
+        const prev = current.points[current.points.length - 1];
+        if (prev) {
+          // Reject coarse network jumps once a GPS fix already exists
+          if (accuracyM > 90 && (prev.accuracyM ?? 20) <= 50) {
+            return;
+          }
+          const deltaM = haversineMeters(prev.lat, prev.lng, lat, lng);
+          const speed = pos.coords.speed;
+          // Ignore micro GPS drift while stationary, but capture real walking/zig-zag movement (>= 2.5m)
+          const minMoveM = Math.max(2.5, Math.min(8, accuracyM * 0.25));
+          if (deltaM < minMoveM && (speed === null || speed < 0.4)) {
+            return;
+          }
+
+          const prevTs = Date.parse(prev.recordedAt);
+          const rawTs = pos.timestamp || Date.now();
+          const monotonicTs = Math.max(rawTs, Number.isFinite(prevTs) ? prevTs + 1 : rawTs);
+
           const pt: GpsPointInput = {
-            seq: seqRef.current++,
-            recordedAt: new Date(pos.timestamp).toISOString(),
-            lat: pos.coords.latitude,
-            lng: pos.coords.longitude,
-            accuracyM: Math.round(pos.coords.accuracy),
-            ...(pos.coords.speed !== null && pos.coords.speed >= 0
-              ? { speedMps: pos.coords.speed }
-              : {}),
+            seq: prev.seq + 1,
+            recordedAt: new Date(monotonicTs).toISOString(),
+            lat,
+            lng,
+            accuracyM,
+            ...(speed !== null && speed >= 0 ? { speedMps: speed } : {}),
+            ...(pos.coords.altitude !== null ? { altitudeM: pos.coords.altitude } : {}),
           };
           dispatch({ type: 'ADD_POINT', point: pt, distanceDeltaM: deltaM });
           realtime.emitLocationUpdate({
-            activityId: machine.activityId!,
+            activityId: current.activityId!,
             lat: pt.lat,
             lng: pt.lng,
-            distanceM: machine.distanceM + deltaM,
+            distanceM: current.distanceM + deltaM,
           });
-        },
+        } else {
+          const pt: GpsPointInput = {
+            seq: 0,
+            recordedAt: new Date(pos.timestamp || Date.now()).toISOString(),
+            lat,
+            lng,
+            accuracyM,
+            ...(pos.coords.speed !== null && pos.coords.speed >= 0
+              ? { speedMps: pos.coords.speed }
+              : {}),
+            ...(pos.coords.altitude !== null ? { altitudeM: pos.coords.altitude } : {}),
+          };
+          dispatch({ type: 'ADD_POINT', point: pt, distanceDeltaM: 0 });
+          realtime.emitLocationUpdate({
+            activityId: current.activityId!,
+            lat: pt.lat,
+            lng: pt.lng,
+            distanceM: current.distanceM,
+          });
+        }
+      };
+
+      // Request an immediate fix so map & starting point appear right away
+      navigator.geolocation.getCurrentPosition(handlePosition, () => {}, {
+        enableHighAccuracy: true,
+        maximumAge: 5000,
+        timeout: 10_000,
+      });
+
+      watchId = navigator.geolocation.watchPosition(
+        handlePosition,
         () => {},
-        { enableHighAccuracy: true, maximumAge: 2000, timeout: 5000 },
+        { enableHighAccuracy: true, maximumAge: 1000, timeout: 10_000 },
       );
     }
 
@@ -162,7 +230,6 @@ export function ActiveActivityPage() {
             type: 'MARK_UPLOADED',
             seqMax: res.acceptedSeqMax,
             serverDistanceM: res.distanceM,
-            serverDurationS: res.durationS,
           });
         })
         .catch(() => {});
@@ -174,7 +241,7 @@ export function ActiveActivityPage() {
       }
       clearInterval(batchTimer);
     };
-  }, [machine.phase, machine.activityId]);
+  }, [dispatch, machine.phase, machine.activityId, realtime]);
 
   const handlePauseResume = async () => {
     if (!machine.activityId) return;
@@ -193,56 +260,71 @@ export function ActiveActivityPage() {
 
   const handleFinish = async () => {
     if (!machine.activityId || !machine.clientActivityId) return;
-    dispatch({ type: 'BEGIN_FINISH' });
+    const nowMs = Date.now();
+    dispatch({ type: 'BEGIN_FINISH', nowMs });
 
+    const latestState = useActivityStore.getState().machine;
+    const finalDurationS = latestState.durationS;
     const pointsToSend =
-      machine.points.length >= 2
-        ? machine.points
-        : SIM_LOOP.slice(0, 5).map(([lng, lat], idx) => ({
+      USE_MOCKS && latestState.points.length < 2
+        ? SIM_LOOP.slice(0, 5).map(([lng, lat], idx) => ({
             seq: idx,
-            recordedAt: new Date(Date.now() - (4 - idx) * 30_000).toISOString(),
+            recordedAt: new Date(nowMs - (4 - idx) * 30_000).toISOString(),
             lat,
             lng,
             accuracyM: 8,
-          }));
+          }))
+        : latestState.points;
 
     if (USE_MOCKS || !navigator.onLine) {
       if (!navigator.onLine && !USE_MOCKS) {
         await enqueueOfflineActivity({
-          clientActivityId: machine.clientActivityId,
-          type: machine.activityType,
-          startedAt: machine.startedAt ?? new Date().toISOString(),
-          endedAt: new Date().toISOString(),
+          clientActivityId: latestState.clientActivityId!,
+          type: latestState.activityType,
+          startedAt: latestState.startedAt ?? new Date().toISOString(),
+          endedAt: new Date(nowMs).toISOString(),
           points: pointsToSend,
         });
         setPendingCount(1);
       }
 
+      const offlineDistanceM = USE_MOCKS
+        ? Math.max(8720, latestState.distanceM)
+        : latestState.distanceM;
+      const offlineDurationS = USE_MOCKS
+        ? Math.max(3138, finalDurationS)
+        : finalDurationS;
+
       const offlineResult: ActivityDto = {
-        id: machine.activityId,
-        clientActivityId: machine.clientActivityId,
+        id: latestState.activityId!,
+        clientActivityId: latestState.clientActivityId!,
         userId: USE_MOCKS ? MOCK_ATUL_USER.id : viewer?.id ?? 'offline',
-        type: machine.activityType,
+        type: latestState.activityType,
         status: 'finished',
-        startedAt: machine.startedAt ?? new Date().toISOString(),
-        endedAt: new Date().toISOString(),
-        distanceM: USE_MOCKS ? Math.max(8720, machine.distanceM) : machine.distanceM,
-        durationS: USE_MOCKS ? Math.max(3138, machine.durationS) : machine.durationS,
+        startedAt: latestState.startedAt ?? new Date().toISOString(),
+        endedAt: new Date(nowMs).toISOString(),
+        distanceM: offlineDistanceM,
+        durationS: offlineDurationS,
         avgPaceSecPerKm:
-          machine.distanceM > 50 && machine.durationS > 5
-            ? Math.round(machine.durationS / (machine.distanceM / 1000))
+          offlineDistanceM >= 20 && offlineDurationS >= 5
+            ? Math.round(offlineDurationS / (offlineDistanceM / 1000))
             : null,
         avgSpeedMps:
-          machine.durationS > 0 ? Math.round((machine.distanceM / machine.durationS) * 100) / 100 : null,
+          offlineDurationS > 0
+            ? Math.round((offlineDistanceM / offlineDurationS) * 100) / 100
+            : null,
         visibility: 'public',
         isSynced: USE_MOCKS ? navigator.onLine : false,
         trustScore: 1.0,
         territoryDeltaM2: USE_MOCKS ? 3_420_000 : 0,
         xpEarned: USE_MOCKS ? 245 : 0,
-        routeGeoJson: {
-          type: 'LineString',
-          coordinates: pointsToSend.map((p) => [p.lng, p.lat]),
-        },
+        routeGeoJson:
+          pointsToSend.length >= 2
+            ? {
+                type: 'LineString',
+                coordinates: pointsToSend.map((p) => [p.lng, p.lat]),
+              }
+            : null,
       };
       dispatch({ type: 'FINISH_SUCCESS', result: offlineResult });
       navigate(`/activity/result/${offlineResult.id}`, {
@@ -253,10 +335,11 @@ export function ActiveActivityPage() {
     }
 
     try {
-      const unsent = pointsToSend.filter((p) => p.seq > machine.lastUploadedSeq);
-      const res = await apiClient.finishActivity(machine.activityId, {
-        endedAt: new Date().toISOString(),
-        points: unsent.length > 0 ? unsent : pointsToSend,
+      const unsent = pointsToSend.filter((p) => p.seq > latestState.lastUploadedSeq);
+      const res = await apiClient.finishActivity(latestState.activityId!, {
+        endedAt: new Date(nowMs).toISOString(),
+        durationS: finalDurationS,
+        ...(unsent.length > 0 ? { points: unsent } : {}),
       });
       dispatch({ type: 'FINISH_SUCCESS', result: res });
       navigate(`/activity/result/${res.id}`, { replace: true, state: { activity: res } });
@@ -277,9 +360,9 @@ export function ActiveActivityPage() {
   };
 
   const pace =
-    machine.distanceM > 50 && machine.durationS > 5
+    machine.distanceM >= 20 && machine.durationS >= 5
       ? Math.round(machine.durationS / (machine.distanceM / 1000))
-      : 360;
+      : null;
 
   const liveRouteGeometry: GeoJsonGeometry | null = useMemo(() => {
     if (machine.points.length >= 2) {
@@ -289,12 +372,6 @@ export function ActiveActivityPage() {
       };
     }
     return USE_MOCKS ? MOCK_LIVE_ROUTE : null;
-  }, [machine.points]);
-
-  const currentPos: [number, number] | null = useMemo(() => {
-    const last = machine.points[machine.points.length - 1];
-    if (last) return [last.lng, last.lat];
-    return USE_MOCKS ? MOCK_CURRENT_LOCATION : null;
   }, [machine.points]);
 
   const emptyCollection: TerritoryFeatureCollection = useMemo(
@@ -349,6 +426,10 @@ export function ActiveActivityPage() {
             territories={USE_MOCKS ? MOCK_TERRITORIES_COLLECTION : territoriesQuery.data ?? emptyCollection}
             activeRoute={liveRouteGeometry}
             currentLocation={currentPos}
+            center={currentPos ?? undefined}
+            zoom={15.2}
+            followLocation
+            mapStyle={settingsQuery.data?.mapStyle}
             showPlayers={false}
           />
         </Suspense>
@@ -373,11 +454,11 @@ export function ActiveActivityPage() {
         <div className="grid grid-cols-3 gap-4 text-center sm:text-left">
           <ActivityMetric
             label="Distance"
-            value={formatDistance(machine.distanceM, 'metric')}
+            value={formatDistance(machine.distanceM, units)}
             highlight
           />
           <ActivityMetric label="Time" value={formatDuration(machine.durationS)} />
-          <ActivityMetric label="Pace" value={formatPace(pace, 'metric')} />
+          <ActivityMetric label="Pace" value={formatPace(pace, units)} />
         </div>
 
         {machine.error && (
