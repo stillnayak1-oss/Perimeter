@@ -50,6 +50,59 @@ const EMPTY_COLLECTION: TerritoryFeatureCollection = {
   meta: { zoom: 13.2, simplifiedTolerance: 0.0001, truncated: false },
 };
 
+function getFeatureBbox(
+  geom?: { type: string; coordinates: unknown } | null,
+): [number, number, number, number] | null {
+  if (!geom || !Array.isArray(geom.coordinates)) return null;
+  const pts: Array<[number, number]> = [];
+  const collect = (node: unknown) => {
+    if (!Array.isArray(node)) return;
+    if (typeof node[0] === 'number' && typeof node[1] === 'number') {
+      pts.push([node[0], node[1]]);
+    } else {
+      for (const child of node) collect(child);
+    }
+  };
+  collect(geom.coordinates);
+  if (pts.length === 0) return null;
+  let minLng = Infinity;
+  let minLat = Infinity;
+  let maxLng = -Infinity;
+  let maxLat = -Infinity;
+  for (const [lng, lat] of pts) {
+    if (lng < minLng) minLng = lng;
+    if (lat < minLat) minLat = lat;
+    if (lng > maxLng) maxLng = lng;
+    if (lat > maxLat) maxLat = lat;
+  }
+  return [minLng, minLat, maxLng, maxLat];
+}
+
+function findOverlappingTerritories(
+  primary: TerritoryFeatureProperties,
+  features: TerritoryFeatureCollection['features'],
+): TerritoryFeatureProperties[] {
+  const primaryFeature = features.find((f) => f.id === primary.id);
+  const primaryBbox = getFeatureBbox(primaryFeature?.geometry ?? primary.geometry);
+  if (!primaryBbox) return [primary];
+  const [aMinX, aMinY, aMaxX, aMaxY] = primaryBbox;
+
+  const hits: TerritoryFeatureProperties[] = [];
+  for (const f of features) {
+    if (f.id === primary.id) {
+      hits.push(f.properties);
+      continue;
+    }
+    if (f.properties.ownerId === primary.ownerId) continue;
+    const b = getFeatureBbox(f.geometry);
+    if (!b) continue;
+    const [bMinX, bMinY, bMaxX, bMaxY] = b;
+    const intersects = aMinX <= bMaxX && aMaxX >= bMinX && aMinY <= bMaxY && aMaxY >= bMinY;
+    if (intersects) hits.push(f.properties);
+  }
+  return hits.length > 1 ? hits : [primary];
+}
+
 function centerFromBbox(bboxStr: string): [number, number] {
   const [minLng = 76.337, minLat = 27.943, maxLng = 76.427, maxLat = 28.033] = bboxStr
     .split(',')
@@ -91,6 +144,9 @@ export function MapPage() {
   });
 
   const [selectedTerritory, setSelectedTerritory] = useState<TerritoryFeatureProperties | null>(null);
+  const [overlappingTerritories, setOverlappingTerritories] = useState<
+    TerritoryFeatureProperties[]
+  >([]);
   const [selectedPlayer, setSelectedPlayer] = useState<NearbyPlayerDto | null>(null);
   const [renameValue, setRenameValue] = useState('');
   const [renaming, setRenaming] = useState(false);
@@ -230,6 +286,24 @@ export function MapPage() {
   const selectedMockMeta =
     USE_MOCKS && selectedTerritory ? MOCK_TERRITORY_META[selectedTerritory.id] : undefined;
 
+  const handleSelectTerritory = (
+    primary: TerritoryFeatureProperties,
+    clickedList?: TerritoryFeatureProperties[],
+  ) => {
+    setSelectedPlayer(null);
+    setSelectedTerritory(primary);
+    setRenameValue(primary.name);
+    setRenaming(false);
+    if (clickedList && clickedList.length > 1) {
+      const hydrated = clickedList.map(
+        (item) => filteredCollection.features.find((f) => f.id === item.id)?.properties ?? item,
+      );
+      setOverlappingTerritories(hydrated);
+    } else {
+      setOverlappingTerritories(findOverlappingTerritories(primary, filteredCollection.features));
+    }
+  };
+
   const captureOpportunity = useMemo(
     () =>
       filteredCollection.features.find(
@@ -292,7 +366,7 @@ export function MapPage() {
                   type="button"
                   onClick={() => {
                     mapRef.current?.flyTo({ center: t.centroid, zoom: 14.5 });
-                    setSelectedTerritory(t);
+                    handleSelectTerritory(t);
                     setRenameValue(t.name);
                     setSearchQuery('');
                   }}
@@ -381,14 +455,10 @@ export function MapPage() {
             setZoom(nextZoom);
             realtime.subscribeMapBbox(nextBbox);
           }}
-          onSelectTerritory={(prop) => {
-            setSelectedPlayer(null);
-            setSelectedTerritory(prop);
-            setRenameValue(prop.name);
-            setRenaming(false);
-          }}
+          onSelectTerritory={handleSelectTerritory}
           onSelectPlayer={(player) => {
             setSelectedTerritory(null);
+            setOverlappingTerritories([]);
             setSelectedPlayer(player);
           }}
         />
@@ -397,16 +467,62 @@ export function MapPage() {
       {/* Territory Details Bottom Sheet / Floating Desktop Panel */}
       <BottomSheet
         open={Boolean(selectedTerritory)}
-        onOpenChange={(open) => !open && setSelectedTerritory(null)}
+        onOpenChange={(open) => {
+          if (!open) {
+            setSelectedTerritory(null);
+            setOverlappingTerritories([]);
+          }
+        }}
         title={selectedTerritory?.name || 'Perimeter Sector'}
         description={
           selectedTerritory
-            ? `Owned by @${selectedTerritory.ownerUsername}`
+            ? `Owned by ${selectedTerritory.ownerDisplayName} (@${selectedTerritory.ownerUsername})`
             : undefined
         }
       >
         {selectedTerritory && (
           <div className="space-y-4">
+            {overlappingTerritories.length > 1 && (
+              <div className="rounded-xl border border-border-strong bg-bg-elevated p-3">
+                <p className="text-label mb-2 text-text-muted">
+                  Separate Owners at This Spot ({overlappingTerritories.length})
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  {overlappingTerritories.map((item) => {
+                    const active = item.id === selectedTerritory.id;
+                    const isMine = item.ownerId === viewer?.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => {
+                          setSelectedTerritory(item);
+                          setRenameValue(item.name);
+                          setRenaming(false);
+                        }}
+                        className={`flex items-center gap-2 rounded-lg border px-2.5 py-1.5 text-left text-xs transition-all ${
+                          active
+                            ? isMine
+                              ? 'border-territory-player bg-emerald-500/15 text-text-primary'
+                              : 'border-territory-opponent bg-orange-500/15 text-text-primary'
+                            : 'border-border-subtle bg-bg-surface text-text-secondary hover:border-border-strong'
+                        }`}
+                      >
+                        <span
+                          className={`h-2.5 w-2.5 shrink-0 rounded-full ${
+                            isMine ? 'bg-territory-player' : 'bg-territory-opponent'
+                          }`}
+                        />
+                        <span className="font-semibold">@{item.ownerUsername}</span>
+                        <span className="font-mono text-[11px] text-text-muted">
+                          {formatArea(item.areaM2)}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
             <div className="flex flex-wrap items-center gap-2">
               <Badge
                 tone={

@@ -48,7 +48,7 @@ export const territoryOutlineOwnLayer: LayerSpecification = {
   filter: ['in', ['get', 'ownershipClass'], ['literal', ['own', 'captured']]],
   paint: {
     'line-color': ['match', ['get', 'ownershipClass'], 'captured', '#22d3ee', '#10b981'],
-    'line-width': 2.5,
+    'line-width': 3,
   },
 };
 
@@ -67,7 +67,7 @@ export const territoryOutlineDashedLayer: LayerSpecification = {
       '#f97316',
       '#64748b',
     ],
-    'line-width': 2,
+    'line-width': 2.5,
     'line-dasharray': [3, 2],
   },
 };
@@ -91,20 +91,27 @@ export const territoryLabelLayer: LayerSpecification = {
   minzoom: 12.6,
   layout: {
     'text-field': [
-      'case',
-      ['<', ['get', 'areaM2'], 100000],
-      ['concat', ['get', 'name'], '\n', ['to-string', ['round', ['get', 'areaM2']]], ' m²'],
+      'concat',
+      ['get', 'name'],
+      '\n@',
+      ['get', 'ownerUsername'],
+      ' · ',
       [
-        'concat',
-        ['get', 'name'],
-        '\n',
-        ['to-string', ['/', ['round', ['/', ['get', 'areaM2'], 100000]], 10]],
-        ' km²',
+        'case',
+        ['<', ['get', 'areaM2'], 100000],
+        ['concat', ['to-string', ['round', ['get', 'areaM2']]], ' m²'],
+        [
+          'concat',
+          ['to-string', ['/', ['round', ['/', ['get', 'areaM2'], 100000]], 10]],
+          ' km²',
+        ],
       ],
     ],
     'text-size': 11,
+    'text-variable-anchor': ['center', 'top', 'bottom', 'left', 'right'],
+    'text-radial-offset': 0.35,
     'text-allow-overlap': false,
-    'text-padding': 8,
+    'text-padding': 4,
   },
   paint: {
     'text-color': '#f8fafc',

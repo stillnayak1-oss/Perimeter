@@ -38,7 +38,10 @@ export interface MapViewProps {
   zoom?: number;
   followLocation?: boolean;
   onViewportChange?: (bbox: string, zoom: number) => void;
-  onSelectTerritory?: (territory: TerritoryFeatureProperties) => void;
+  onSelectTerritory?: (
+    territory: TerritoryFeatureProperties,
+    overlapping?: TerritoryFeatureProperties[],
+  ) => void;
   onSelectPlayer?: (player: NearbyPlayerDto) => void;
   mapRefOut?: React.MutableRefObject<maplibregl.Map | null>;
 }
@@ -226,9 +229,18 @@ export function MapView({
     map.on('style.load', addSourcesAndLayers);
 
     map.on('click', 'territory-fill', (e) => {
-      const feature = e.features?.[0];
-      if (feature?.properties && selectTerritoryRef.current) {
-        selectTerritoryRef.current(feature.properties as unknown as TerritoryFeatureProperties);
+      const features = e.features ?? [];
+      const unique: TerritoryFeatureProperties[] = [];
+      const seen = new Set<string>();
+      for (const feat of features) {
+        const props = feat.properties as unknown as TerritoryFeatureProperties | undefined;
+        if (props?.id && !seen.has(props.id)) {
+          seen.add(props.id);
+          unique.push(props);
+        }
+      }
+      if (unique[0] && selectTerritoryRef.current) {
+        selectTerritoryRef.current(unique[0], unique);
       }
     });
 
@@ -493,7 +505,7 @@ export function MapView({
               return (
                 <g
                   key={f.id}
-                  onClick={() => onSelectTerritory?.(f.properties)}
+                  onClick={() => onSelectTerritory?.(f.properties, [f.properties])}
                   className="cursor-pointer transition-opacity hover:opacity-90"
                 >
                   <path
@@ -511,7 +523,7 @@ export function MapView({
                   />
                   <text
                     x={cx}
-                    y={cy}
+                    y={cy - 4}
                     textAnchor="middle"
                     className="fill-text-primary text-[11px] font-semibold"
                     style={{ paintOrder: 'stroke', stroke: '#090d16', strokeWidth: 3 }}
@@ -520,12 +532,12 @@ export function MapView({
                   </text>
                   <text
                     x={cx}
-                    y={cy + 14}
+                    y={cy + 9}
                     textAnchor="middle"
                     className="fill-text-secondary font-mono text-[10px]"
                     style={{ paintOrder: 'stroke', stroke: '#090d16', strokeWidth: 3 }}
                   >
-                    {formatArea(f.properties.areaM2)}
+                    @{f.properties.ownerUsername} · {formatArea(f.properties.areaM2)}
                   </text>
                 </g>
               );
