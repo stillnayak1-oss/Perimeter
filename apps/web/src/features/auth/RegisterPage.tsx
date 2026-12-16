@@ -10,7 +10,7 @@ import { Button } from '@/design-system';
 import { MOCK_ATUL_USER, MOCK_CONFIG } from '@/mocks/mockWorld';
 import { useAuthStore } from './authStore';
 import { startNeonGoogleSignIn } from './neonAuth';
-import { requestAppleIdToken, requestGoogleIdToken } from './oauthClient';
+import { requestAppleIdToken, startGoogleOAuthRedirect } from './oauthClient';
 
 export function RegisterPage() {
   const navigate = useNavigate();
@@ -46,6 +46,22 @@ export function RegisterPage() {
     }
 
     if (provider === 'google') {
+      const googleClientId =
+        configQuery.data?.oauth?.googleClientId || import.meta.env.VITE_GOOGLE_CLIENT_ID;
+      if (googleClientId) {
+        setOauthLoading('google');
+        try {
+          await startGoogleOAuthRedirect(googleClientId);
+          return;
+        } catch (err) {
+          setServerError(
+            err instanceof Error ? err.message : 'Unable to launch Google sign-up.',
+          );
+          setOauthLoading(null);
+          return;
+        }
+      }
+
       const neonAuthUrl =
         import.meta.env.VITE_NEON_AUTH_URL || configQuery.data?.oauth?.neonAuthUrl;
       if (neonAuthUrl) {
@@ -61,29 +77,21 @@ export function RegisterPage() {
           return;
         }
       }
-    }
 
-    const clientId =
-      provider === 'google'
-        ? configQuery.data?.oauth?.googleClientId || import.meta.env.VITE_GOOGLE_CLIENT_ID
-        : configQuery.data?.oauth?.appleClientId || import.meta.env.VITE_APPLE_CLIENT_ID;
-
-    if (!clientId) {
-      setServerError(`${provider === 'google' ? 'Google' : 'Apple'} sign-in is not configured.`);
+      setServerError('Google sign-in is not configured.');
       return;
     }
 
-    setOauthLoading(provider);
-    try {
-      const idToken =
-        provider === 'google'
-          ? await requestGoogleIdToken(clientId)
-          : await requestAppleIdToken(clientId);
+    const clientId = configQuery.data?.oauth?.appleClientId || import.meta.env.VITE_APPLE_CLIENT_ID;
+    if (!clientId) {
+      setServerError('Apple sign-in is not configured.');
+      return;
+    }
 
-      const res =
-        provider === 'google'
-          ? await apiClient.oauthGoogle({ idToken })
-          : await apiClient.oauthApple({ idToken });
+    setOauthLoading('apple');
+    try {
+      const idToken = await requestAppleIdToken(clientId);
+      const res = await apiClient.oauthApple({ idToken });
 
       completeOnboarding();
       setSession({

@@ -323,9 +323,80 @@ export class AuthService {
     }
   }
 
+  private async exchangeGoogleAuthCode(
+    clientId: string,
+    code: string,
+    redirectUri: string,
+    codeVerifier?: string,
+  ): Promise<string> {
+    if (!this.env.GOOGLE_CLIENT_SECRET) {
+      throw new AppError({
+        status: 501,
+        code: ErrorCodes.FORBIDDEN,
+        title: 'OAuth Provider Not Configured',
+        detail: 'google authorization code exchange is not configured on this server.',
+      });
+    }
+
+    const params = new URLSearchParams({
+      code,
+      client_id: clientId,
+      client_secret: this.env.GOOGLE_CLIENT_SECRET,
+      redirect_uri: redirectUri,
+      grant_type: 'authorization_code',
+    });
+    if (codeVerifier) {
+      params.set('code_verifier', codeVerifier);
+    }
+
+    let tokenResponse: Response;
+    try {
+      tokenResponse = await fetch('https://oauth2.googleapis.com/token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: params.toString(),
+      });
+    } catch {
+      throw new AppError({
+        status: 401,
+        code: ErrorCodes.INVALID_CREDENTIALS,
+        title: 'OAuth Verification Failed',
+        detail: 'Could not reach Google OAuth token endpoint.',
+      });
+    }
+
+    if (!tokenResponse.ok) {
+      throw new AppError({
+        status: 401,
+        code: ErrorCodes.INVALID_CREDENTIALS,
+        title: 'OAuth Verification Failed',
+        detail: 'Google authorization code exchange failed.',
+      });
+    }
+
+    const tokenJson = (await tokenResponse.json()) as { id_token?: unknown };
+    if (typeof tokenJson.id_token !== 'string' || !tokenJson.id_token) {
+      throw new AppError({
+        status: 401,
+        code: ErrorCodes.INVALID_CREDENTIALS,
+        title: 'OAuth Verification Failed',
+        detail: 'Google token response did not include an ID token.',
+      });
+    }
+    return tokenJson.id_token;
+  }
+
   async oauthLogin(
     provider: 'google' | 'apple',
-    input: { idToken: string; username?: string; displayName?: string; deviceId?: string },
+    input: {
+      idToken?: string;
+      code?: string;
+      redirectUri?: string;
+      codeVerifier?: string;
+      username?: string;
+      displayName?: string;
+      deviceId?: string;
+    },
     meta: { userAgent?: string; ip?: string },
   ): Promise<AuthTokensResponse> {
     const clientId = provider === 'google' ? this.env.GOOGLE_CLIENT_ID : this.env.APPLE_CLIENT_ID;
@@ -336,6 +407,25 @@ export class AuthService {
         title: 'OAuth Provider Not Configured',
         detail: `${provider} sign-in is not configured on this server.`,
       });
+    }
+
+    let idToken = input.idToken;
+    if (!idToken) {
+      if (provider === 'google' && input.code && input.redirectUri) {
+        idToken = await this.exchangeGoogleAuthCode(
+          clientId,
+          input.code,
+          input.redirectUri,
+          input.codeVerifier,
+        );
+      } else {
+        throw new AppError({
+          status: 400,
+          code: ErrorCodes.VALIDATION_ERROR,
+          title: 'Invalid OAuth Request',
+          detail: 'Missing OAuth ID token or authorization code.',
+        });
+      }
     }
 
     const jwksUri =
@@ -350,10 +440,11 @@ export class AuthService {
     let sub: string;
     let email: string;
     let name: string;
+    let avatarUrl: string | null = null;
 
     try {
       const JWKS = this.getJwks(jwksUri);
-      const { payload } = await jwtVerify(input.idToken, JWKS, {
+      const { payload } = await jwtVerify(idToken, JWKS, {
         issuer,
         audience: clientId,
       });
@@ -365,6 +456,9 @@ export class AuthService {
       name =
         input.displayName ??
         (typeof payload.name === 'string' ? payload.name : email.split('@')[0] ?? 'Runner');
+      if (typeof payload.picture === 'string') {
+        avatarUrl = payload.picture;
+      }
     } catch {
       throw new AppError({
         status: 401,
@@ -380,7 +474,7 @@ export class AuthService {
       email,
       name,
       usernameHint: input.username,
-      avatarUrl: null,
+      avatarUrl,
       deviceId: input.deviceId,
       meta,
     });

@@ -56,6 +56,103 @@ function loadScriptOnce(src: string, id: string): Promise<void> {
   });
 }
 
+const GOOGLE_OAUTH_STATE_KEY = 'perimeter_google_oauth_state_v1';
+
+function toBase64Url(bytes: Uint8Array): string {
+  let binary = '';
+  for (let i = 0; i < bytes.length; i++) {
+    binary += String.fromCharCode(bytes[i]!);
+  }
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function randomBase64Url(byteLength = 32): string {
+  const bytes = new Uint8Array(byteLength);
+  crypto.getRandomValues(bytes);
+  return toBase64Url(bytes);
+}
+
+async function sha256Base64Url(input: string): Promise<string> {
+  const encoded = new TextEncoder().encode(input);
+  const digest = await crypto.subtle.digest('SHA-256', encoded);
+  return toBase64Url(new Uint8Array(digest));
+}
+
+export async function startGoogleOAuthRedirect(clientId: string): Promise<void> {
+  if (typeof window === 'undefined') {
+    throw new Error('Browser environment required for Google sign-in.');
+  }
+
+  const state = randomBase64Url(24);
+  const codeVerifier = randomBase64Url(48);
+  const codeChallenge = await sha256Base64Url(codeVerifier);
+  const redirectUri = `${window.location.origin}/auth/callback`;
+
+  window.sessionStorage.setItem(
+    GOOGLE_OAUTH_STATE_KEY,
+    JSON.stringify({ state, codeVerifier, redirectUri }),
+  );
+
+  const authUrl = new URL('https://accounts.google.com/o/oauth2/v2/auth');
+  authUrl.searchParams.set('client_id', clientId);
+  authUrl.searchParams.set('redirect_uri', redirectUri);
+  authUrl.searchParams.set('response_type', 'code');
+  authUrl.searchParams.set('scope', 'openid email profile');
+  authUrl.searchParams.set('state', state);
+  authUrl.searchParams.set('code_challenge', codeChallenge);
+  authUrl.searchParams.set('code_challenge_method', 'S256');
+  authUrl.searchParams.set('prompt', 'select_account');
+
+  window.location.assign(authUrl.toString());
+}
+
+export function consumeGoogleOAuthCallbackParams(search: string): {
+  code: string;
+  redirectUri: string;
+  codeVerifier?: string;
+} | null {
+  const params = new URLSearchParams(search);
+  const oauthError = params.get('error');
+  if (oauthError) {
+    const desc = params.get('error_description');
+    throw new Error(desc || `Google sign-in was cancelled or denied (${oauthError}).`);
+  }
+
+  const code = params.get('code');
+  if (!code) {
+    return null;
+  }
+
+  const incomingState = params.get('state');
+  const rawStored = window.sessionStorage.getItem(GOOGLE_OAUTH_STATE_KEY);
+  window.sessionStorage.removeItem(GOOGLE_OAUTH_STATE_KEY);
+
+  if (!rawStored) {
+    throw new Error('Google sign-in session expired. Please try again.');
+  }
+
+  let parsed: { state?: string; codeVerifier?: string; redirectUri?: string };
+  try {
+    parsed = JSON.parse(rawStored) as {
+      state?: string;
+      codeVerifier?: string;
+      redirectUri?: string;
+    };
+  } catch {
+    throw new Error('Invalid Google sign-in session state. Please try again.');
+  }
+
+  if (!parsed.state || parsed.state !== incomingState) {
+    throw new Error('Google sign-in state mismatch. Please retry.');
+  }
+
+  return {
+    code,
+    redirectUri: parsed.redirectUri || `${window.location.origin}/auth/callback`,
+    codeVerifier: parsed.codeVerifier,
+  };
+}
+
 export async function requestGoogleIdToken(clientId: string): Promise<string> {
   await loadScriptOnce('https://accounts.google.com/gsi/client', 'google-gsi-sdk');
   const gsi = window.google?.accounts?.id;

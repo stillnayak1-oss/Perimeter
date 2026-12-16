@@ -239,4 +239,78 @@ describe('AuthService', () => {
       );
     }
   });
+
+  it('exchanges Google OAuth authorization code and requires GOOGLE_CLIENT_SECRET', async () => {
+    resetEnvCache();
+    const envMissingSecret = loadEnv({
+      NODE_ENV: 'test',
+      GOOGLE_CLIENT_ID: 'google-client-id-123',
+    });
+
+    const authWithoutSecret = new AuthService(
+      envMissingSecret,
+      {} as any,
+      { record: vi.fn(async () => {}) } as any,
+      { send: vi.fn(async () => {}) },
+    );
+
+    await expect(
+      authWithoutSecret.oauthLogin(
+        'google',
+        { code: 'auth-code-123', redirectUri: 'https://perimeter-web-teal.vercel.app/auth/callback' },
+        {},
+      ),
+    ).rejects.toMatchObject({
+      status: 501,
+      code: ErrorCodes.FORBIDDEN,
+    });
+
+    resetEnvCache();
+    const envWithGoogle = loadEnv({
+      NODE_ENV: 'test',
+      GOOGLE_CLIENT_ID: 'google-client-id-123',
+      GOOGLE_CLIENT_SECRET: 'google-client-secret-456',
+    });
+
+    const originalFetch = globalThis.fetch;
+    const fetchSpy = vi.fn(async () =>
+      new Response(JSON.stringify({ id_token: 'mock-google-id-token' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    );
+    globalThis.fetch = fetchSpy as unknown as typeof fetch;
+
+    const authWithGoogle = new AuthService(
+      envWithGoogle,
+      {} as any,
+      { record: vi.fn(async () => {}) } as any,
+      { send: vi.fn(async () => {}) },
+    );
+    // Rejects at JWKS verification after code exchange succeeds
+    await expect(
+      authWithGoogle.oauthLogin(
+        'google',
+        {
+          code: 'auth-code-123',
+          redirectUri: 'https://perimeter-web-teal.vercel.app/auth/callback',
+          codeVerifier: 'verifier-xyz',
+        },
+        {},
+      ),
+    ).rejects.toMatchObject({
+      status: 401,
+      code: ErrorCodes.INVALID_CREDENTIALS,
+    });
+
+    expect(fetchSpy).toHaveBeenCalledWith(
+      'https://oauth2.googleapis.com/token',
+      expect.objectContaining({
+        method: 'POST',
+      }),
+    );
+
+    globalThis.fetch = originalFetch;
+    resetEnvCache();
+  });
 });

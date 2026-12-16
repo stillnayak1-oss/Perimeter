@@ -5,14 +5,24 @@ import { apiClient } from '@/api/client';
 import { Button, StatusIndicator } from '@/design-system';
 import { useAuthStore } from './authStore';
 import { completeNeonGoogleSignIn } from './neonAuth';
+import { consumeGoogleOAuthCallbackParams } from './oauthClient';
 
 let inFlightExchange: Promise<AuthTokensResponse> | null = null;
 
-async function exchangeNeonOAuthSession(): Promise<AuthTokensResponse> {
+async function exchangeOAuthSession(search: string): Promise<AuthTokensResponse> {
+  const googleParams = consumeGoogleOAuthCallbackParams(search);
+  if (googleParams) {
+    return apiClient.oauthGoogle({
+      code: googleParams.code,
+      redirectUri: googleParams.redirectUri,
+      codeVerifier: googleParams.codeVerifier,
+    });
+  }
+
   const config = await apiClient.getConfig();
   const neonAuthUrl = import.meta.env.VITE_NEON_AUTH_URL || config.oauth?.neonAuthUrl;
   if (!neonAuthUrl) {
-    throw new Error('Neon Auth is not configured on this server.');
+    throw new Error('Google authentication is not configured on this server.');
   }
 
   const neonToken = await completeNeonGoogleSignIn(neonAuthUrl);
@@ -30,7 +40,8 @@ export function AuthCallbackPage() {
     async function finishOAuth() {
       try {
         if (!inFlightExchange) {
-          inFlightExchange = exchangeNeonOAuthSession().finally(() => {
+          const currentSearch = window.location.search;
+          inFlightExchange = exchangeOAuthSession(currentSearch).finally(() => {
             inFlightExchange = null;
           });
         }

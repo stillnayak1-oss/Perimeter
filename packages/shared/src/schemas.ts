@@ -49,17 +49,24 @@ export const RefreshRequestSchema = z.object({
 });
 export type RefreshRequest = z.infer<typeof RefreshRequestSchema>;
 
-export const OAuthLoginRequestSchema = z.object({
-  idToken: z.string().min(1),
-  username: z
-    .string()
-    .min(3)
-    .max(32)
-    .regex(/^[a-zA-Z0-9_]+$/)
-    .optional(),
-  displayName: z.string().min(1).max(60).optional(),
-  deviceId: z.string().max(128).optional(),
-});
+export const OAuthLoginRequestSchema = z
+  .object({
+    idToken: z.string().min(1).optional(),
+    code: z.string().min(1).optional(),
+    redirectUri: z.string().url().optional(),
+    codeVerifier: z.string().min(1).optional(),
+    username: z
+      .string()
+      .min(3)
+      .max(32)
+      .regex(/^[a-zA-Z0-9_]+$/)
+      .optional(),
+    displayName: z.string().min(1).max(60).optional(),
+    deviceId: z.string().max(128).optional(),
+  })
+  .refine((data) => Boolean(data.idToken || (data.code && data.redirectUri)), {
+    message: 'Either idToken or code and redirectUri must be provided',
+  });
 export type OAuthLoginRequest = z.infer<typeof OAuthLoginRequestSchema>;
 
 export const NeonAuthLoginRequestSchema = z.object({
