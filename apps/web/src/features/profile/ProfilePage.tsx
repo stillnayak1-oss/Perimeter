@@ -11,6 +11,7 @@ import {
   ShieldAlert,
   Upload,
   UserCheck,
+  UserMinus,
   UserPlus,
   Users,
   X,
@@ -145,6 +146,7 @@ export function ProfilePage() {
   const removeFriendMutation = useMutation({
     mutationFn: (friendshipId: string) => apiClient.removeFriend(friendshipId),
     onSuccess: () => {
+      setFriendSent(false);
       void queryClient.invalidateQueries({ queryKey: queryKeys.friends });
       void queryClient.invalidateQueries({ queryKey: queryKeys.notifications });
       void queryClient.invalidateQueries({ queryKey: queryKeys.playerProfile(targetUsername) });
@@ -327,13 +329,25 @@ export function ProfilePage() {
             return (
               <>
                 {isFriend ? (
-                  <Button
-                    variant="secondary"
-                    disabled
-                    leftIcon={<UserCheck className="h-4 w-4 text-territory-player" />}
-                  >
-                    Friends
-                  </Button>
+                  <>
+                    <Button
+                      variant="secondary"
+                      disabled
+                      leftIcon={<UserCheck className="h-4 w-4 text-territory-player" />}
+                    >
+                      Friends
+                    </Button>
+                    {!USE_MOCKS && (
+                      <Button
+                        variant="secondary"
+                        loading={removeFriendMutation.isPending}
+                        leftIcon={<UserMinus className="h-4 w-4 text-territory-attack" />}
+                        onClick={() => removeFriendMutation.mutate(user.id)}
+                      >
+                        Remove Friend
+                      </Button>
+                    )}
+                  </>
                 ) : incomingReq ? (
                   <Button
                     variant="primary"
@@ -617,6 +631,23 @@ export function ProfilePage() {
                     key={f.id}
                     player={f}
                     onSelect={() => navigate(`/profile/${f.username}`)}
+                    action={
+                      isOwnProfile && !USE_MOCKS ? (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="text-text-muted hover:text-territory-attack"
+                          loading={
+                            removeFriendMutation.isPending && removeFriendMutation.variables === f.id
+                          }
+                          aria-label={`Remove ${f.displayName}`}
+                          leftIcon={<UserMinus className="h-4 w-4" />}
+                          onClick={() => removeFriendMutation.mutate(f.id)}
+                        >
+                          Remove
+                        </Button>
+                      ) : undefined
+                    }
                   />
                 ))}
               </div>

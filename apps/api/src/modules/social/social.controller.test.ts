@@ -55,9 +55,16 @@ describe('Social friends bidirectional flow', () => {
           if (where.OR) {
             return (
               friendships.find((f) =>
-                where.OR.some(
-                  (c: any) => f.requesterId === c.requesterId && f.addresseeId === c.addresseeId,
-                ),
+                where.OR.some((c: any) => {
+                  if (c.id) {
+                    return (
+                      f.id === c.id &&
+                      (!c.requesterId || f.requesterId === c.requesterId) &&
+                      (!c.addresseeId || f.addresseeId === c.addresseeId)
+                    );
+                  }
+                  return f.requesterId === c.requesterId && f.addresseeId === c.addresseeId;
+                }),
               ) ?? null
             );
           }
@@ -78,6 +85,14 @@ describe('Social friends bidirectional flow', () => {
           const row = friendships.find((f) => f.id === where.id)!;
           row.status = data.status;
           return row;
+        }),
+        deleteMany: vi.fn(async ({ where }: any) => {
+          const idx = friendships.findIndex((f) => f.id === where.id);
+          if (idx >= 0) {
+            friendships.splice(idx, 1);
+            return { count: 1 };
+          }
+          return { count: 0 };
         }),
         findMany: vi.fn(async ({ where }: any) => {
           return friendships
@@ -178,6 +193,21 @@ describe('Social friends bidirectional flow', () => {
     const listA = await app.inject({ method: 'GET', url: '/v1/friends' });
     expect(listA.json().data.friends.map((u: any) => u.id)).toEqual([userB.id]);
     expect(listA.json().data.outgoingRequests).toEqual([]);
+
+    // 4. Removing friend by target user ID works cleanly for both sides
+    emitToUser.mockClear();
+    const deleteRes = await app.inject({
+      method: 'DELETE',
+      url: `/v1/friends/${userB.id}`,
+    });
+    expect(deleteRes.statusCode).toBe(204);
+    expect(emitToUser).toHaveBeenCalledWith(
+      userB.id,
+      'friends:updated',
+      expect.objectContaining({ status: 'removed' }),
+    );
+    const afterRemoveA = await app.inject({ method: 'GET', url: '/v1/friends' });
+    expect(afterRemoveA.json().data.friends).toEqual([]);
 
     await app.close();
   });

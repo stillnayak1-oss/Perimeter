@@ -414,15 +414,26 @@ export function registerSocialAndSafetyRoutes(
       const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
       const userId = request.authUser!.id;
       const existing = await deps.prisma.friendship.findFirst({
-        where: { id, OR: [{ requesterId: userId }, { addresseeId: userId }] },
-      });
-      await deps.prisma.friendship.deleteMany({
-        where: { id, OR: [{ requesterId: userId }, { addresseeId: userId }] },
+        where: {
+          OR: [
+            { id, requesterId: userId },
+            { id, addresseeId: userId },
+            { requesterId: userId, addresseeId: id },
+            { requesterId: id, addresseeId: userId },
+          ],
+        },
       });
       if (existing) {
+        await deps.prisma.friendship.deleteMany({
+          where: { id: existing.id },
+        });
         const otherId = existing.requesterId === userId ? existing.addresseeId : existing.requesterId;
         deps.realtime?.emitToUser(otherId, 'friends:updated', {
-          friendshipId: id,
+          friendshipId: existing.id,
+          status: 'removed',
+        });
+        deps.realtime?.emitToUser(userId, 'friends:updated', {
+          friendshipId: existing.id,
           status: 'removed',
         });
       }

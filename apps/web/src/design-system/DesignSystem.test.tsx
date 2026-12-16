@@ -8,6 +8,7 @@ import {
   CircularProgress,
   EmptyState,
   NotificationItem,
+  PlayerCard,
   ProgressBar,
   StatCard,
   StatusIndicator,
@@ -128,5 +129,32 @@ describe('Design System primitives', () => {
     fireEvent.click(screen.getByRole('button', { name: /accept request/i }));
     expect(onAccept).toHaveBeenCalledTimes(1);
     expect(onMarkRead).not.toHaveBeenCalled();
+  });
+
+  it('renders PlayerCard with independent Remove action button', () => {
+    const onSelect = vi.fn();
+    const onRemove = vi.fn();
+    render(
+      <PlayerCard
+        player={{
+          id: 'u2',
+          username: 'izlaan4_d9f7',
+          displayName: 'Izlaan',
+          avatarUrl: null,
+          level: 1,
+          xp: 0,
+          streakDays: 0,
+        }}
+        onSelect={onSelect}
+        action={
+          <Button size="sm" onClick={onRemove}>
+            Remove
+          </Button>
+        }
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
+    expect(onRemove).toHaveBeenCalledTimes(1);
+    expect(onSelect).not.toHaveBeenCalled();
   });
 });

@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, Search, UserCheck, Users, X } from 'lucide-react';
+import { Check, Search, UserCheck, UserMinus, Users, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { apiClient, USE_MOCKS } from '@/api/client';
@@ -292,6 +292,19 @@ export function PlayersPage() {
                     key={f.id}
                     player={f}
                     onSelect={() => navigate(`/profile/${f.username}`)}
+                    action={
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="text-text-muted hover:text-territory-attack"
+                        loading={removeMutation.isPending && removeMutation.variables === f.id}
+                        aria-label={`Remove ${f.displayName}`}
+                        leftIcon={<UserMinus className="h-4 w-4" />}
+                        onClick={() => removeMutation.mutate(f.id)}
+                      >
+                        Remove
+                      </Button>
+                    }
                   />
                 ))}
               </div>
