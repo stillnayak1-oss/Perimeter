@@ -1,15 +1,44 @@
 import type { ActivityType } from '@perimeter/shared';
-import { Bike, Footprints, PersonStanding, Play, Radio } from 'lucide-react';
+import {
+  Bike,
+  Check,
+  ChevronDown,
+  ChevronUp,
+  Footprints,
+  PersonStanding,
+  Play,
+  SlidersHorizontal,
+} from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { apiClient, USE_MOCKS } from '@/api/client';
-import { Button, StatusIndicator } from '@/design-system';
+import { ActivityMetric, Button, StatusIndicator } from '@/design-system';
 import { useActivityStore } from './activityStore';
 
-const MODES: Array<{ type: ActivityType; label: string; capLabel: string; Icon: typeof Footprints }> = [
-  { type: 'run', label: 'Run', capLabel: 'Up to 6 m/s', Icon: Footprints },
-  { type: 'walk', label: 'Walk', capLabel: 'Up to 3 m/s', Icon: PersonStanding },
-  { type: 'ride', label: 'Ride', capLabel: 'Up to 20 m/s', Icon: Bike },
+const MODES: Array<{
+  type: ActivityType;
+  label: string;
+  subtitle: string;
+  Icon: typeof Footprints;
+}> = [
+  {
+    type: 'run',
+    label: 'RUN',
+    subtitle: 'Create territory while running',
+    Icon: Footprints,
+  },
+  {
+    type: 'walk',
+    label: 'WALK',
+    subtitle: 'Create territory while walking',
+    Icon: PersonStanding,
+  },
+  {
+    type: 'ride',
+    label: 'RIDE',
+    subtitle: 'Create territory while riding',
+    Icon: Bike,
+  },
 ];
 
 export function StartActivityPage() {
@@ -17,6 +46,9 @@ export function StartActivityPage() {
   const { machine, dispatch } = useActivityStore();
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [autoPause, setAutoPause] = useState(true);
+  const [audioCues, setAudioCues] = useState(true);
 
   useEffect(() => {
     if (machine.phase === 'recording' || machine.phase === 'paused') {
@@ -27,11 +59,11 @@ export function StartActivityPage() {
     if (typeof navigator !== 'undefined' && 'geolocation' in navigator) {
       navigator.geolocation.getCurrentPosition(
         (pos) => dispatch({ type: 'GPS_LOCKED', accuracyM: Math.round(pos.coords.accuracy) }),
-        () => dispatch({ type: 'GPS_LOCKED', accuracyM: 12 }),
+        () => dispatch({ type: 'GPS_LOCKED', accuracyM: 8 }),
         { enableHighAccuracy: true, timeout: 4000 },
       );
     } else {
-      dispatch({ type: 'GPS_LOCKED', accuracyM: 10 });
+      dispatch({ type: 'GPS_LOCKED', accuracyM: 8 });
     }
   }, [dispatch, machine.phase, navigate]);
 
@@ -72,26 +104,29 @@ export function StartActivityPage() {
     }
   };
 
+  const selectedLabel = machine.activityType.toUpperCase();
+
   return (
-    <div className="mx-auto flex max-w-xl flex-col gap-6 p-4">
-      <div className="flex items-center justify-between">
+    <div className="mx-auto flex max-w-2xl flex-col gap-6 p-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold">Start Activity</h1>
-          <p className="text-sm text-text-muted">Close a loop ≥ 200 m and ≥ 5,000 m² to claim zone.</p>
+          <p className="text-label text-territory-player">SELECT MOVEMENT</p>
+          <h1 className="text-h1 mt-1">Start Activity</h1>
         </div>
         <StatusIndicator
           status={machine.gpsAccuracyM && machine.gpsAccuracyM <= 25 ? 'gps_good' : 'gps_weak'}
           label={
             machine.gpsAccuracyM
-              ? `GPS Ready (±${machine.gpsAccuracyM}m)`
+              ? `GPS Ready ✓ (±${machine.gpsAccuracyM}m)`
               : 'Acquiring GPS...'
           }
           pulse={machine.phase === 'gps_ready'}
         />
       </div>
 
-      <div className="grid grid-cols-3 gap-3" role="radiogroup" aria-label="Activity mode">
-        {MODES.map(({ type, label, capLabel, Icon }) => {
+      {/* Mode Selection Cards (§15) */}
+      <div className="grid gap-3 sm:grid-cols-3" role="radiogroup" aria-label="Activity mode">
+        {MODES.map(({ type, label, subtitle, Icon }) => {
           const selected = machine.activityType === type;
           return (
             <button
@@ -100,46 +135,112 @@ export function StartActivityPage() {
               role="radio"
               aria-checked={selected}
               onClick={() => dispatch({ type: 'SET_TYPE', activityType: type })}
-              className={`flex min-h-[104px] flex-col items-center justify-center rounded-xl border p-4 transition-all ${
+              className={`flex min-h-[124px] flex-col items-start justify-between rounded-2xl border p-4 text-left transition-all duration-micro ${
                 selected
-                  ? 'border-territory-player bg-emerald-500/15 text-territory-player shadow-glowPlayer'
-                  : 'border-border-subtle bg-bg-surface text-text-secondary hover:border-border-strong'
+                  ? 'border-territory-player bg-emerald-500/15 shadow-glowPlayer'
+                  : 'border-border-subtle bg-bg-surface hover:border-border-strong hover:bg-bg-elevated'
               }`}
             >
-              <Icon className="h-6 w-6" aria-hidden="true" />
-              <span className="mt-2 text-sm font-semibold">{label}</span>
-              <span className="mt-0.5 text-[11px] text-text-muted">{capLabel}</span>
+              <div className="flex w-full items-center justify-between">
+                <div
+                  className={`flex h-11 w-11 items-center justify-center rounded-xl ${
+                    selected
+                      ? 'bg-territory-player text-slate-950'
+                      : 'bg-bg-elevated text-text-secondary'
+                  }`}
+                >
+                  <Icon className="h-6 w-6" aria-hidden="true" />
+                </div>
+                {selected && (
+                  <span className="flex h-6 w-6 items-center justify-center rounded-full bg-territory-player text-slate-950">
+                    <Check className="h-3.5 w-3.5 stroke-[3]" />
+                  </span>
+                )}
+              </div>
+
+              <div className="mt-3">
+                <p className="text-base font-bold tracking-wide text-text-primary">{label}</p>
+                <p className="mt-0.5 text-xs text-text-muted">{subtitle}</p>
+              </div>
             </button>
           );
         })}
       </div>
 
       {error && (
-        <div role="alert" className="rounded-lg border border-territory-attack/50 bg-red-950/30 p-3 text-sm text-red-200">
+        <div
+          role="alert"
+          className="rounded-lg border border-territory-attack/50 bg-red-950/30 p-3 text-sm text-red-200"
+        >
           {error}
         </div>
       )}
 
-      <div className="rounded-xl border border-border-subtle bg-bg-surface p-5 text-center">
-        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-territory-player/15 text-territory-player">
-          <Radio className="h-6 w-6" aria-hidden="true" />
+      {/* Pre-Activity Telemetry Preview & Controls (§16) */}
+      <div className="rounded-2xl border border-border-strong bg-bg-surface p-5 shadow-card">
+        <div className="flex items-center justify-between border-b border-border-subtle pb-4">
+          <div>
+            <p className="text-label">Pre-Activity Ready</p>
+            <h2 className="mt-0.5 text-lg font-bold">{selectedLabel}</h2>
+          </div>
+          <span className="font-mono text-xs font-semibold text-territory-player">
+            {machine.phase === 'gps_ready' ? 'GPS Ready ✓' : 'Connecting...'}
+          </span>
         </div>
-        <p className="mt-3 text-sm text-text-secondary">
-          {machine.phase === 'gps_ready'
-            ? 'GPS LOCKED — Ready to record outdoor track'
-            : 'Calibrating GPS signal...'}
-        </p>
 
-        <Button
-          variant="primary"
-          size="lg"
-          className="mt-5 w-full"
-          loading={starting}
-          leftIcon={<Play className="h-5 w-5" />}
-          onClick={() => void handleStart()}
-        >
-          {machine.phase === 'gps_ready' ? 'GPS READY → RECORDING' : 'START RECORDING'}
-        </Button>
+        <div className="mt-4 grid grid-cols-2 gap-4">
+          <ActivityMetric label="Distance" value="0.0" unit="km" />
+          <ActivityMetric label="Estimated Territory" value="—" />
+        </div>
+
+        <div className="mt-5 space-y-3">
+          <Button
+            variant="primary"
+            size="lg"
+            className="w-full"
+            loading={starting}
+            leftIcon={<Play className="h-5 w-5" />}
+            onClick={() => void handleStart()}
+          >
+            START {selectedLabel}
+          </Button>
+
+          <button
+            type="button"
+            onClick={() => setSettingsOpen((v) => !v)}
+            aria-expanded={settingsOpen}
+            className="flex min-h-[44px] w-full items-center justify-between rounded-lg border border-border-subtle bg-bg-elevated/60 px-3 text-xs font-medium text-text-secondary hover:text-text-primary"
+          >
+            <span className="flex items-center gap-2">
+              <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
+              Activity settings
+            </span>
+            {settingsOpen ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+          </button>
+
+          {settingsOpen && (
+            <div className="space-y-2 rounded-lg border border-border-subtle bg-bg-canvas p-3 text-xs">
+              <label className="flex min-h-[36px] cursor-pointer items-center justify-between">
+                <span className="text-text-secondary">Auto-pause when stationary</span>
+                <input
+                  type="checkbox"
+                  checked={autoPause}
+                  onChange={(e) => setAutoPause(e.target.checked)}
+                  className="h-4 w-4 accent-territory-player"
+                />
+              </label>
+              <label className="flex min-h-[36px] cursor-pointer items-center justify-between">
+                <span className="text-text-secondary">Capture zone cues</span>
+                <input
+                  type="checkbox"
+                  checked={audioCues}
+                  onChange={(e) => setAudioCues(e.target.checked)}
+                  className="h-4 w-4 accent-territory-player"
+                />
+              </label>
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );

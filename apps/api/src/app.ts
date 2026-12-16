@@ -52,7 +52,7 @@ import { UsersService } from './modules/users/users.service.js';
 export interface BuildAppOptions {
   env?: AppEnv;
   prisma?: PrismaClient;
-  redis?: Redis;
+  redis?: Redis | null;
   mailer?: Mailer;
   pushProvider?: PushProvider;
   disableRateLimit?: boolean;
@@ -63,8 +63,11 @@ export interface AppRuntime {
   realtime: RealtimeService;
   queues: JobScheduler;
   captureService: CaptureService;
+  leaderboardService: LeaderboardService;
+  achievementsService: AchievementsService;
+  notificationsService: NotificationsService;
   prisma: PrismaClient;
-  redis: Redis;
+  redis: Redis | null;
 }
 
 export async function buildAppWithRuntime(options: BuildAppOptions = {}): Promise<AppRuntime> {
@@ -130,7 +133,12 @@ export async function buildAppWithRuntime(options: BuildAppOptions = {}): Promis
   });
 
   const prisma = options.prisma ?? getPrisma(env.DATABASE_URL);
-  const redis = options.redis ?? getRedis(env.REDIS_URL);
+  const redis =
+    options.redis !== undefined
+      ? options.redis
+      : env.REDIS_URL
+        ? getRedis(env.REDIS_URL)
+        : null;
   const mailer = options.mailer ?? createMailer(env, app.log);
   const pushProvider = options.pushProvider ?? new CompositePushProvider(env, app.log);
 
@@ -139,7 +147,7 @@ export async function buildAppWithRuntime(options: BuildAppOptions = {}): Promis
       global: true,
       max: 120,
       timeWindow: '1 minute',
-      ...(env.NODE_ENV !== 'test' ? { redis } : {}),
+      ...(env.NODE_ENV !== 'test' && redis ? { redis } : {}),
     });
   }
 
@@ -152,13 +160,16 @@ export async function buildAppWithRuntime(options: BuildAppOptions = {}): Promis
   const authHooks = createAuthHooks(authService);
   const usersService = new UsersService(prisma, privacyService, mediaService, auditService);
   const realtime = new RealtimeService(authService, privacyService, allowedOrigins);
-  const territoryEngine = new TerritoryEngineService(prisma, env.NODE_ENV === 'test' ? undefined : redis);
-  const captureService = new CaptureService(prisma, territoryEngine, realtime);
+  const territoryEngine = new TerritoryEngineService(
+    prisma,
+    env.NODE_ENV === 'test' || !redis ? undefined : redis,
+  );
+  const captureService = new CaptureService(prisma, territoryEngine, realtime, queues);
   const antiCheat = new AntiCheatService();
   const achievementsService = new AchievementsService(prisma);
   const leaderboardService = new LeaderboardService(
     prisma,
-    env.NODE_ENV === 'test' ? undefined : redis,
+    env.NODE_ENV === 'test' || !redis ? undefined : redis,
   );
   const notificationsService = new NotificationsService(prisma, pushProvider);
   const activitiesService = new ActivitiesService(
@@ -177,7 +188,7 @@ export async function buildAppWithRuntime(options: BuildAppOptions = {}): Promis
   const mapService = new MapService(
     prisma,
     privacyService,
-    env.NODE_ENV === 'test' ? undefined : redis,
+    env.NODE_ENV === 'test' || !redis ? undefined : redis,
   );
 
   // Route registrations
@@ -201,7 +212,17 @@ export async function buildAppWithRuntime(options: BuildAppOptions = {}): Promis
     authHooks,
   );
 
-  return { app, realtime, queues, captureService, prisma, redis };
+  return {
+    app,
+    realtime,
+    queues,
+    captureService,
+    leaderboardService,
+    achievementsService,
+    notificationsService,
+    prisma,
+    redis,
+  };
 }
 
 export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyInstance> {

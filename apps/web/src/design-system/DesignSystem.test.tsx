@@ -2,11 +2,16 @@ import { describe, expect, it, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { Compass } from 'lucide-react';
 import {
+  ActivityMetric,
   Button,
+  CaptureProgress,
+  CircularProgress,
   EmptyState,
+  ProgressBar,
   StatCard,
   StatusIndicator,
   TerritoryCard,
+  TerritoryMiniMap,
 } from './index';
 
 describe('Design System primitives', () => {
@@ -72,5 +77,28 @@ describe('Design System primitives', () => {
     expect(screen.getByText('Syncing')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(onAction).toHaveBeenCalledTimes(1);
+  });
+
+  it('renders ProgressBar, CircularProgress, CaptureProgress, ActivityMetric, and TerritoryMiniMap', () => {
+    render(
+      <>
+        <ProgressBar value={40} max={100} label="XP" valueLabel="40 / 100" />
+        <CircularProgress value={75} max={100} label="Goal" />
+        <CaptureProgress
+          territoryName="Midtown Runners"
+          state="in_progress"
+          progressPct={78}
+          capturedAreaM2={6_200_000}
+          targetAreaM2={8_000_000}
+        />
+        <ActivityMetric label="Distance" value="6.42" unit="km" />
+        <TerritoryMiniMap label="Sector thumbnail" />
+      </>,
+    );
+    expect(screen.getByText('Midtown Runners')).toBeInTheDocument();
+    expect(screen.getByText('IN PROGRESS')).toBeInTheDocument();
+    expect(screen.getByText('78%')).toBeInTheDocument();
+    expect(screen.getByText('6.42')).toBeInTheDocument();
+    expect(screen.getByLabelText('Sector thumbnail')).toBeInTheDocument();
   });
 });

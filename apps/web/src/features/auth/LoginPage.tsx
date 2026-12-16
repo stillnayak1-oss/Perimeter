@@ -6,14 +6,21 @@ import { useForm } from 'react-hook-form';
 import { Link, useNavigate } from 'react-router-dom';
 import { apiClient, USE_MOCKS } from '@/api/client';
 import { queryKeys } from '@/api/queryKeys';
-import { Button } from '@/design-system';
+import { Button, Modal } from '@/design-system';
 import { MOCK_ATUL_USER, MOCK_CONFIG } from '@/mocks/mockWorld';
 import { useAuthStore } from './authStore';
+import { requestAppleIdToken, requestGoogleIdToken } from './oauthClient';
 
 export function LoginPage() {
   const navigate = useNavigate();
   const { setSession, completeOnboarding } = useAuthStore();
   const [serverError, setServerError] = useState<string | null>(null);
+  const [oauthLoading, setOauthLoading] = useState<'google' | 'apple' | null>(null);
+  const [forgotOpen, setForgotOpen] = useState(false);
+  const [forgotEmail, setForgotEmail] = useState('');
+  const [forgotError, setForgotError] = useState<string | null>(null);
+  const [forgotSending, setForgotSending] = useState(false);
+  const [forgotSent, setForgotSent] = useState(false);
 
   const configQuery = useQuery({
     queryKey: queryKeys.config,
@@ -39,6 +46,81 @@ export function LoginPage() {
     navigate('/home', { replace: true });
   };
 
+  const handleOAuth = async (provider: 'google' | 'apple') => {
+    setServerError(null);
+    if (USE_MOCKS) {
+      enterMockMode();
+      return;
+    }
+
+    const clientId =
+      provider === 'google'
+        ? configQuery.data?.oauth?.googleClientId || import.meta.env.VITE_GOOGLE_CLIENT_ID
+        : configQuery.data?.oauth?.appleClientId || import.meta.env.VITE_APPLE_CLIENT_ID;
+
+    if (!clientId) {
+      setServerError(`${provider === 'google' ? 'Google' : 'Apple'} sign-in is not configured.`);
+      return;
+    }
+
+    setOauthLoading(provider);
+    try {
+      const idToken =
+        provider === 'google'
+          ? await requestGoogleIdToken(clientId)
+          : await requestAppleIdToken(clientId);
+
+      const res =
+        provider === 'google'
+          ? await apiClient.oauthGoogle({ idToken })
+          : await apiClient.oauthApple({ idToken });
+
+      completeOnboarding();
+      setSession({
+        accessToken: res.accessToken,
+        refreshToken: res.refreshToken,
+        user: res.user,
+      });
+      navigate('/home', { replace: true });
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setServerError(err.friendlyMessage || err.detail);
+      } else if (err instanceof Error) {
+        setServerError(err.message);
+      } else {
+        setServerError('OAuth sign-in failed. Please retry.');
+      }
+    } finally {
+      setOauthLoading(null);
+    }
+  };
+
+  const handleForgotPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setForgotError(null);
+    const trimmed = forgotEmail.trim();
+    if (!trimmed || !trimmed.includes('@')) {
+      setForgotError('Please enter a valid email address.');
+      return;
+    }
+
+    setForgotSending(true);
+    try {
+      if (!USE_MOCKS) {
+        await apiClient.forgotPassword({ email: trimmed });
+      }
+      setForgotSent(true);
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setForgotError(err.friendlyMessage || err.detail);
+      } else {
+        setForgotError('Unable to send reset request. Please check your connection.');
+      }
+    } finally {
+      setForgotSending(false);
+    }
+  };
+
   const onSubmit = async (values: LoginRequest) => {
     setServerError(null);
     if (USE_MOCKS) {
@@ -62,6 +144,11 @@ export function LoginPage() {
       }
     }
   };
+
+  const showGoogle =
+    Boolean(configQuery.data?.features.googleOAuth) || Boolean(import.meta.env.VITE_GOOGLE_CLIENT_ID);
+  const showApple =
+    Boolean(configQuery.data?.features.appleOAuth) || Boolean(import.meta.env.VITE_APPLE_CLIENT_ID);
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-bg-canvas px-4 py-10 text-text-primary">
@@ -92,7 +179,7 @@ export function LoginPage() {
               id="identifier"
               type="text"
               autoComplete="username"
-              placeholder="atul_runner"
+              placeholder="Enter username or email"
               className="mt-1.5 min-h-[44px] w-full rounded-md border border-border-strong bg-bg-elevated px-3 text-sm text-text-primary placeholder:text-text-muted"
               {...register('identifier')}
             />
@@ -102,9 +189,22 @@ export function LoginPage() {
           </div>
 
           <div>
-            <label htmlFor="password" className="block text-xs font-medium text-text-secondary">
-              Password
-            </label>
+            <div className="flex items-center justify-between">
+              <label htmlFor="password" className="block text-xs font-medium text-text-secondary">
+                Password
+              </label>
+              <button
+                type="button"
+                onClick={() => {
+                  setForgotSent(false);
+                  setForgotError(null);
+                  setForgotOpen(true);
+                }}
+                className="text-xs font-medium text-territory-captured hover:underline"
+              >
+                Forgot password?
+              </button>
+            </div>
             <input
               id="password"
               type="password"
@@ -119,19 +219,29 @@ export function LoginPage() {
           </div>
 
           <Button type="submit" variant="primary" size="lg" className="w-full" loading={isSubmitting}>
-            Sign In
+            Continue
           </Button>
         </form>
 
-        {(configQuery.data?.features.googleOAuth || configQuery.data?.features.appleOAuth) && (
-          <div className="mt-4 grid grid-cols-2 gap-3">
-            {configQuery.data.features.googleOAuth && (
-              <Button variant="secondary" onClick={USE_MOCKS ? enterMockMode : undefined}>
+        {(showGoogle || showApple) && (
+          <div className={`mt-4 grid gap-3 ${showGoogle && showApple ? 'grid-cols-2' : 'grid-cols-1'}`}>
+            {showGoogle && (
+              <Button
+                variant="secondary"
+                loading={oauthLoading === 'google'}
+                disabled={oauthLoading !== null}
+                onClick={() => void handleOAuth('google')}
+              >
                 Google
               </Button>
             )}
-            {configQuery.data.features.appleOAuth && (
-              <Button variant="secondary" onClick={USE_MOCKS ? enterMockMode : undefined}>
+            {showApple && (
+              <Button
+                variant="secondary"
+                loading={oauthLoading === 'apple'}
+                disabled={oauthLoading !== null}
+                onClick={() => void handleOAuth('apple')}
+              >
                 Apple
               </Button>
             )}
@@ -152,7 +262,68 @@ export function LoginPage() {
             Create an account
           </Link>
         </p>
+
+        <p className="mt-4 text-center text-[11px] text-text-muted">
+          By continuing, you agree to Perimeter&apos;s{' '}
+          <Link to="/onboarding" className="underline hover:text-text-secondary">
+            Terms
+          </Link>{' '}
+          &amp;{' '}
+          <Link to="/onboarding" className="underline hover:text-text-secondary">
+            Privacy Notice
+          </Link>
+          .
+        </p>
       </div>
+
+      <Modal
+        open={forgotOpen}
+        onOpenChange={setForgotOpen}
+        title="Reset password"
+        description="Enter your account email and we will send a recovery code."
+      >
+        {forgotSent ? (
+          <div className="space-y-4">
+            <p className="text-sm text-territory-player">
+              If an account matches that email, recovery instructions have been dispatched.
+            </p>
+            <div className="flex gap-2">
+              <Button
+                variant="secondary"
+                className="flex-1"
+                onClick={() => {
+                  setForgotOpen(false);
+                  navigate('/reset-password');
+                }}
+              >
+                Enter Reset Code
+              </Button>
+              <Button variant="primary" className="flex-1" onClick={() => setForgotOpen(false)}>
+                Done
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <form onSubmit={handleForgotPassword} className="space-y-4">
+            {forgotError && (
+              <p className="text-xs text-territory-attack" role="alert">
+                {forgotError}
+              </p>
+            )}
+            <input
+              type="email"
+              value={forgotEmail}
+              onChange={(e) => setForgotEmail(e.target.value)}
+              placeholder="runner@perimeter.app"
+              aria-label="Recovery email"
+              className="min-h-[44px] w-full rounded-md border border-border-strong bg-bg-elevated px-3 text-sm text-text-primary placeholder:text-text-muted"
+            />
+            <Button type="submit" variant="primary" className="w-full" loading={forgotSending}>
+              Send Reset Code
+            </Button>
+          </form>
+        )}
+      </Modal>
     </div>
   );
 }

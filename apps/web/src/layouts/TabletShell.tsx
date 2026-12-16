@@ -68,7 +68,7 @@ export function TabletShell({ header, children }: TabletShellProps) {
 
       <div className="flex min-w-0 flex-1 flex-col">
         {header && (
-          <header className="sticky top-0 z-20 border-b border-border-subtle bg-bg-surface/95 px-6 py-3 backdrop-blur">
+          <header className="sticky top-0 z-20 border-b border-border-subtle bg-bg-surface px-6 py-3">
             {header}
           </header>
         )}

@@ -65,11 +65,13 @@ export type OAuthLoginRequest = z.infer<typeof OAuthLoginRequestSchema>;
 export const ForgotPasswordRequestSchema = z.object({
   email: z.string().email(),
 });
+export type ForgotPasswordRequest = z.infer<typeof ForgotPasswordRequestSchema>;
 
 export const ResetPasswordRequestSchema = z.object({
   token: z.string().min(1),
   newPassword: z.string().min(8).max(128),
 });
+export type ResetPasswordRequest = z.infer<typeof ResetPasswordRequestSchema>;
 
 export const NotificationPrefsSchema = z.object({
   territory_challenged: z.boolean().default(true),
@@ -242,6 +244,10 @@ export interface AppConfigResponse {
     friendlyFire: boolean;
     pushNotifications: boolean;
   };
+  oauth?: {
+    googleClientId: string | null;
+    appleClientId: string | null;
+  };
   territoryRules: {
     loopCloseToleranceM: number;
     minTerritoryAreaM2: number;
@@ -278,6 +284,7 @@ export interface TerritoryFeatureProperties {
   lastExpandedAt: string | null;
   labelVisible: boolean;
   centroid: [number, number];
+  geometry?: GeoJsonGeometry | null;
 }
 
 export interface TerritoryFeature {
@@ -340,9 +347,26 @@ export interface ActivityDto {
   trustScore: number;
   routeGeoJson: GeoJsonGeometry | null;
   territoryDeltaM2?: number;
+  territoryExpansionPct?: number | null;
+  beforeGeometry?: GeoJsonGeometry | null;
+  afterGeometry?: GeoJsonGeometry | null;
   xpEarned?: number;
   captureResult?: CaptureAttemptDto | null;
   reviewNotice?: string | null;
+}
+
+export interface UserProfileResponse {
+  user: PublicUserSummary;
+  stats: {
+    territoryAreaM2: number;
+    distanceM: number;
+    activitiesCount: number;
+    capturesCount: number;
+  } | null;
+  territories: TerritoryFeatureProperties[];
+  recentActivities: ActivityDto[];
+  achievements: AchievementDto[];
+  visibilityRestricted: boolean;
 }
 
 export interface NearbyPlayerDto {

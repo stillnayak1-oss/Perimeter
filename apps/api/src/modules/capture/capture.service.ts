@@ -2,6 +2,7 @@ import { ErrorCodes, type CaptureAttemptDto, type CaptureState, type GpsPointInp
 import type { Prisma, PrismaClient } from '@prisma/client';
 import { territoryConfig } from '../../config/territory.config.js';
 import { AppError } from '../../lib/errors.js';
+import { type JobScheduler, QUEUE_NAMES } from '../../lib/queues.js';
 import type { RealtimeService } from '../realtime/realtime.service.js';
 import { evaluateClosedLoop, type TerritoryEngineService } from '../territories/territoryEngine.service.js';
 
@@ -30,6 +31,7 @@ export class CaptureService {
     private readonly prisma: PrismaClient,
     private readonly territoryEngine: TerritoryEngineService,
     private readonly realtime?: RealtimeService,
+    private readonly queues?: JobScheduler,
   ) {}
 
   private mapAttempt(row: {
@@ -294,6 +296,13 @@ export class CaptureService {
       state: 'in_progress',
       territoryId,
     });
+
+    await this.queues?.enqueue(
+      QUEUE_NAMES.CAPTURE_EXPIRE,
+      'expire',
+      { captureId: attempt.id, attackerId },
+      2 * 3600_000,
+    );
 
     return this.mapAttempt(attempt);
   }

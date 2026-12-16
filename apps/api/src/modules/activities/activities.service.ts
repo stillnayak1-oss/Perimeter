@@ -360,6 +360,9 @@ export class ActivitiesService {
     }
 
     let territoryDeltaM2 = 0;
+    let territoryExpansionPct: number | null = null;
+    let beforeGeometry: ActivityDto['beforeGeometry'] = null;
+    let afterGeometry: ActivityDto['afterGeometry'] = null;
     let xpEarned = 0;
     let captureResult = null;
 
@@ -371,6 +374,20 @@ export class ActivitiesService {
         distanceM: analysis.distanceM,
       });
       territoryDeltaM2 = delta.areaDeltaM2;
+      beforeGeometry = (delta.beforeGeoJson as ActivityDto['beforeGeometry']) ?? null;
+      afterGeometry = (delta.afterGeoJson as ActivityDto['afterGeometry']) ?? null;
+      if (territoryDeltaM2 > 0) {
+        const totalBeforeRow = await this.prisma.territory.aggregate({
+          where: { ownerId: userId },
+          _sum: { areaM2: true },
+        });
+        const totalAfter = Number(totalBeforeRow._sum.areaM2 ?? 0);
+        const totalBefore = Math.max(0, totalAfter - territoryDeltaM2);
+        territoryExpansionPct =
+          totalBefore > 0
+            ? Math.round((territoryDeltaM2 / totalBefore) * 1000) / 10
+            : 100;
+      }
 
       captureResult = await this.captureService.evaluateForActivity({
         activityId,
@@ -412,6 +429,9 @@ export class ActivitiesService {
 
     return this.toDto(updated, routeGeoJson, {
       territoryDeltaM2,
+      territoryExpansionPct,
+      beforeGeometry,
+      afterGeometry,
       xpEarned,
       captureResult,
       ...(finalStatus === 'flagged' ? { reviewNotice: 'Activity under review' } : {}),

@@ -6,7 +6,7 @@ import { territoryConfig } from '../../config/territory.config.js';
 
 export interface ReadinessDeps {
   prisma: Pick<PrismaClient, '$queryRawUnsafe'>;
-  redis: Pick<Redis, 'ping'>;
+  redis: Pick<Redis, 'ping'> | null;
 }
 
 export class HealthService {
@@ -26,7 +26,7 @@ export class HealthService {
 
   async getReadiness() {
     let dbOk = false;
-    let redisOk = false;
+    let redisOk = this.deps.redis === null;
     let postgisOk = false;
 
     try {
@@ -39,11 +39,13 @@ export class HealthService {
       dbOk = false;
     }
 
-    try {
-      const pong = await this.deps.redis.ping();
-      redisOk = pong === 'PONG';
-    } catch {
-      redisOk = false;
+    if (this.deps.redis) {
+      try {
+        const pong = await this.deps.redis.ping();
+        redisOk = pong === 'PONG';
+      } catch {
+        redisOk = false;
+      }
     }
 
     const ready = dbOk && postgisOk && redisOk;
@@ -52,7 +54,7 @@ export class HealthService {
       checks: {
         database: dbOk ? 'up' : 'down',
         postgis: postgisOk ? 'up' : 'down',
-        redis: redisOk ? 'up' : 'down',
+        redis: this.deps.redis === null ? 'disabled' : redisOk ? 'up' : 'down',
       },
       timestamp: new Date().toISOString(),
     };
@@ -66,6 +68,10 @@ export class HealthService {
         appleOAuth: Boolean(this.env.APPLE_CLIENT_ID),
         friendlyFire: territoryConfig.FRIENDLY_FIRE_ENABLED,
         pushNotifications: Boolean(this.env.FCM_PROJECT_ID || this.env.APNS_KEY_ID),
+      },
+      oauth: {
+        googleClientId: this.env.GOOGLE_CLIENT_ID || null,
+        appleClientId: this.env.APPLE_CLIENT_ID || null,
       },
       territoryRules: {
         loopCloseToleranceM: territoryConfig.LOOP_CLOSE_TOLERANCE_M,

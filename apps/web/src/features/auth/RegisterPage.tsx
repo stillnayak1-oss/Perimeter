@@ -1,17 +1,26 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { ApiError, RegisterRequestSchema, type RegisterRequest } from '@perimeter/shared';
+import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { Link, useNavigate } from 'react-router-dom';
 import { apiClient, USE_MOCKS } from '@/api/client';
+import { queryKeys } from '@/api/queryKeys';
 import { Button } from '@/design-system';
-import { MOCK_ATUL_USER } from '@/mocks/mockWorld';
+import { MOCK_ATUL_USER, MOCK_CONFIG } from '@/mocks/mockWorld';
 import { useAuthStore } from './authStore';
+import { requestAppleIdToken, requestGoogleIdToken } from './oauthClient';
 
 export function RegisterPage() {
   const navigate = useNavigate();
   const { setSession, completeOnboarding } = useAuthStore();
   const [serverError, setServerError] = useState<string | null>(null);
+  const [oauthLoading, setOauthLoading] = useState<'google' | 'apple' | null>(null);
+
+  const configQuery = useQuery({
+    queryKey: queryKeys.config,
+    queryFn: async () => (USE_MOCKS ? MOCK_CONFIG : apiClient.getConfig()),
+  });
 
   const {
     register,
@@ -21,6 +30,61 @@ export function RegisterPage() {
     resolver: zodResolver(RegisterRequestSchema),
     defaultValues: { email: '', username: '', displayName: '', password: '' },
   });
+
+  const handleOAuth = async (provider: 'google' | 'apple') => {
+    setServerError(null);
+    if (USE_MOCKS) {
+      completeOnboarding();
+      setSession({
+        accessToken: 'mock-access-token',
+        refreshToken: 'mock-refresh-token',
+        user: MOCK_ATUL_USER,
+      });
+      navigate('/home', { replace: true });
+      return;
+    }
+
+    const clientId =
+      provider === 'google'
+        ? configQuery.data?.oauth?.googleClientId || import.meta.env.VITE_GOOGLE_CLIENT_ID
+        : configQuery.data?.oauth?.appleClientId || import.meta.env.VITE_APPLE_CLIENT_ID;
+
+    if (!clientId) {
+      setServerError(`${provider === 'google' ? 'Google' : 'Apple'} sign-in is not configured.`);
+      return;
+    }
+
+    setOauthLoading(provider);
+    try {
+      const idToken =
+        provider === 'google'
+          ? await requestGoogleIdToken(clientId)
+          : await requestAppleIdToken(clientId);
+
+      const res =
+        provider === 'google'
+          ? await apiClient.oauthGoogle({ idToken })
+          : await apiClient.oauthApple({ idToken });
+
+      completeOnboarding();
+      setSession({
+        accessToken: res.accessToken,
+        refreshToken: res.refreshToken,
+        user: res.user,
+      });
+      navigate('/home', { replace: true });
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setServerError(err.friendlyMessage || err.detail);
+      } else if (err instanceof Error) {
+        setServerError(err.message);
+      } else {
+        setServerError('OAuth registration failed. Please retry.');
+      }
+    } finally {
+      setOauthLoading(null);
+    }
+  };
 
   const onSubmit = async (values: RegisterRequest) => {
     setServerError(null);
@@ -52,6 +116,11 @@ export function RegisterPage() {
       }
     }
   };
+
+  const showGoogle =
+    Boolean(configQuery.data?.features.googleOAuth) || Boolean(import.meta.env.VITE_GOOGLE_CLIENT_ID);
+  const showApple =
+    Boolean(configQuery.data?.features.appleOAuth) || Boolean(import.meta.env.VITE_APPLE_CLIENT_ID);
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-bg-canvas px-4 py-10 text-text-primary">
@@ -134,15 +203,52 @@ export function RegisterPage() {
           </div>
 
           <Button type="submit" variant="primary" size="lg" className="w-full" loading={isSubmitting}>
-            Create Account
+            Continue
           </Button>
         </form>
+
+        {(showGoogle || showApple) && (
+          <div className={`mt-4 grid gap-3 ${showGoogle && showApple ? 'grid-cols-2' : 'grid-cols-1'}`}>
+            {showGoogle && (
+              <Button
+                variant="secondary"
+                loading={oauthLoading === 'google'}
+                disabled={oauthLoading !== null}
+                onClick={() => void handleOAuth('google')}
+              >
+                Google
+              </Button>
+            )}
+            {showApple && (
+              <Button
+                variant="secondary"
+                loading={oauthLoading === 'apple'}
+                disabled={oauthLoading !== null}
+                onClick={() => void handleOAuth('apple')}
+              >
+                Apple
+              </Button>
+            )}
+          </div>
+        )}
 
         <p className="mt-6 text-center text-sm text-text-muted">
           Already registered?{' '}
           <Link to="/login" className="font-medium text-territory-player hover:underline">
             Sign in
           </Link>
+        </p>
+
+        <p className="mt-4 text-center text-[11px] text-text-muted">
+          By creating an account, you agree to Perimeter&apos;s{' '}
+          <Link to="/onboarding" className="underline hover:text-text-secondary">
+            Terms
+          </Link>{' '}
+          &amp;{' '}
+          <Link to="/onboarding" className="underline hover:text-text-secondary">
+            Privacy Notice
+          </Link>
+          .
         </p>
       </div>
     </div>

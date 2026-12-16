@@ -1,6 +1,9 @@
+import { pathToFileURL } from 'node:url';
 import { PrismaClient } from '@prisma/client';
 import * as argon2 from 'argon2';
+import { loadDotenvFiles } from '../src/config/loadDotenv.js';
 
+loadDotenvFiles();
 const prisma = new PrismaClient();
 
 export interface SeedPolygonSpec {
@@ -490,9 +493,14 @@ export async function runSeed(client: PrismaClient = prisma): Promise<void> {
   }
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+const isDirectRun =
+  typeof process.argv[1] === 'string' &&
+  import.meta.url === pathToFileURL(process.argv[1]).href;
+
+if (isDirectRun) {
   runSeed()
     .then(async () => {
+      process.stdout.write('Seed completed successfully.\n');
       await prisma.$disconnect();
     })
     .catch(async (err) => {

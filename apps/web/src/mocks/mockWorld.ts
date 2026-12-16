@@ -3,6 +3,7 @@ import type {
   ActivityDto,
   AppConfigResponse,
   CaptureAttemptDto,
+  GeoJsonGeometry,
   HomeSummaryDto,
   LeaderboardResponseDto,
   NearbyPlayerDto,
@@ -73,28 +74,79 @@ export const MOCK_SETTINGS: UserSettings = {
   liveLocationMode: 'during_activity',
 };
 
-function makeBoxPolygon(cLng: number, cLat: number, hLng: number, hLat: number) {
+function makeOrganicPolygon(
+  cLng: number,
+  cLat: number,
+  rLng: number,
+  rLat: number,
+  seed = 1,
+) {
+  const vertices: number[][] = [];
+  const count = 8;
+  for (let i = 0; i < count; i++) {
+    const angle = (i / count) * Math.PI * 2;
+    const jitter = 0.78 + 0.32 * Math.abs(Math.sin((i + 1) * seed * 1.7));
+    vertices.push([
+      Number((cLng + Math.cos(angle) * rLng * jitter).toFixed(5)),
+      Number((cLat + Math.sin(angle) * rLat * jitter).toFixed(5)),
+    ]);
+  }
+  vertices.push(vertices[0]!);
   return {
     type: 'MultiPolygon' as const,
-    coordinates: [
-      [
-        [
-          [cLng - hLng, cLat - hLat],
-          [cLng + hLng, cLat - hLat],
-          [cLng + hLng, cLat + hLat],
-          [cLng - hLng, cLat + hLat],
-          [cLng - hLng, cLat - hLat],
-        ],
-      ],
-    ],
+    coordinates: [[vertices]],
   };
 }
+
+export const MOCK_CURRENT_LOCATION: [number, number] = [77.605, 12.974];
+
+export const MOCK_LIVE_ROUTE: GeoJsonGeometry = {
+  type: 'LineString',
+  coordinates: [
+    [77.593, 12.973],
+    [77.598, 12.972],
+    [77.602, 12.975],
+    [77.605, 12.974],
+    [77.608, 12.976],
+    [77.604, 12.979],
+    [77.597, 12.978],
+  ],
+};
+
+export interface MockTerritoryMeta {
+  createdDaysAgo: number;
+  weeklyGrowthPct: number;
+  captureAvailable?: boolean;
+  capturesDefended: number;
+}
+
+export const MOCK_TERRITORY_META: Record<string, MockTerritoryMeta> = {
+  'terr-atul-1': { createdDaysAgo: 24, weeklyGrowthPct: 8.2, capturesDefended: 3 },
+  'terr-atul-2': { createdDaysAgo: 17, weeklyGrowthPct: 2.1, capturesDefended: 1 },
+  'terr-atul-3': { createdDaysAgo: 1, weeklyGrowthPct: 18.4, capturesDefended: 0 },
+  'terr-opp-kiran': {
+    createdDaysAgo: 24,
+    weeklyGrowthPct: 5.4,
+    captureAvailable: true,
+    capturesDefended: 2,
+  },
+  'terr-opp-maya': { createdDaysAgo: 19, weeklyGrowthPct: 3.7, capturesDefended: 1 },
+  'terr-opp-rohan': { createdDaysAgo: 31, weeklyGrowthPct: 6.9, capturesDefended: 4 },
+  'terr-opp-diya': { createdDaysAgo: 12, weeklyGrowthPct: 1.5, capturesDefended: 0 },
+  'terr-opp-sara': { createdDaysAgo: 9, weeklyGrowthPct: 4.1, capturesDefended: 2 },
+  'terr-neutral-1': {
+    createdDaysAgo: 5,
+    weeklyGrowthPct: 0,
+    captureAvailable: true,
+    capturesDefended: 0,
+  },
+};
 
 export const MOCK_TERRITORY_FEATURES: TerritoryFeature[] = [
   {
     type: 'Feature',
     id: 'terr-atul-1',
-    geometry: makeBoxPolygon(77.595, 12.976, 0.012, 0.01),
+    geometry: makeOrganicPolygon(77.595, 12.976, 0.014, 0.011, 1.3),
     properties: {
       id: 'terr-atul-1',
       ownerId: MOCK_ATUL_USER.id,
@@ -113,7 +165,7 @@ export const MOCK_TERRITORY_FEATURES: TerritoryFeature[] = [
   {
     type: 'Feature',
     id: 'terr-atul-2',
-    geometry: makeBoxPolygon(77.641, 12.978, 0.01, 0.009),
+    geometry: makeOrganicPolygon(77.641, 12.978, 0.012, 0.01, 2.7),
     properties: {
       id: 'terr-atul-2',
       ownerId: MOCK_ATUL_USER.id,
@@ -132,13 +184,13 @@ export const MOCK_TERRITORY_FEATURES: TerritoryFeature[] = [
   {
     type: 'Feature',
     id: 'terr-atul-3',
-    geometry: makeBoxPolygon(77.62, 12.982, 0.007, 0.007),
+    geometry: makeOrganicPolygon(77.62, 12.982, 0.009, 0.008, 3.4),
     properties: {
       id: 'terr-atul-3',
       ownerId: MOCK_ATUL_USER.id,
       ownerUsername: 'atul_runner',
       ownerDisplayName: 'Atul Sharma',
-      name: 'Ulsoor Basin (Captured)',
+      name: 'Ulsoor Basin',
       areaM2: 2_420_000,
       status: 'protected',
       ownershipClass: 'captured',
@@ -151,16 +203,16 @@ export const MOCK_TERRITORY_FEATURES: TerritoryFeature[] = [
   {
     type: 'Feature',
     id: 'terr-opp-kiran',
-    geometry: makeBoxPolygon(77.609, 12.974, 0.008, 0.006),
+    geometry: makeOrganicPolygon(77.609, 12.974, 0.01, 0.007, 4.1),
     properties: {
       id: 'terr-opp-kiran',
       ownerId: 'opp-kiran',
       ownerUsername: 'kiran_stride',
       ownerDisplayName: 'Kiran Rao',
-      name: 'MG Road Strip',
-      areaM2: 3_450_000,
+      name: 'Midtown Runners',
+      areaM2: 8_420_000,
       status: 'active',
-      ownershipClass: 'opponent',
+      ownershipClass: 'capturing',
       protectedUntil: null,
       lastExpandedAt: '2026-12-12T10:00:00.000Z',
       labelVisible: true,
@@ -170,7 +222,7 @@ export const MOCK_TERRITORY_FEATURES: TerritoryFeature[] = [
   {
     type: 'Feature',
     id: 'terr-opp-maya',
-    geometry: makeBoxPolygon(77.638, 12.962, 0.008, 0.007),
+    geometry: makeOrganicPolygon(77.638, 12.962, 0.009, 0.008, 5.2),
     properties: {
       id: 'terr-opp-maya',
       ownerId: 'opp-maya',
@@ -189,7 +241,7 @@ export const MOCK_TERRITORY_FEATURES: TerritoryFeature[] = [
   {
     type: 'Feature',
     id: 'terr-opp-rohan',
-    geometry: makeBoxPolygon(77.626, 12.936, 0.01, 0.009),
+    geometry: makeOrganicPolygon(77.626, 12.944, 0.011, 0.01, 6.1),
     properties: {
       id: 'terr-opp-rohan',
       ownerId: 'opp-rohan',
@@ -202,13 +254,13 @@ export const MOCK_TERRITORY_FEATURES: TerritoryFeature[] = [
       protectedUntil: null,
       lastExpandedAt: '2026-12-11T06:00:00.000Z',
       labelVisible: true,
-      centroid: [77.626, 12.936],
+      centroid: [77.626, 12.944],
     },
   },
   {
     type: 'Feature',
     id: 'terr-opp-diya',
-    geometry: makeBoxPolygon(77.599, 12.964, 0.006, 0.006),
+    geometry: makeOrganicPolygon(77.6, 12.961, 0.008, 0.007, 7.3),
     properties: {
       id: 'terr-opp-diya',
       ownerId: 'opp-diya',
@@ -221,13 +273,13 @@ export const MOCK_TERRITORY_FEATURES: TerritoryFeature[] = [
       protectedUntil: null,
       lastExpandedAt: '2026-12-10T18:10:00.000Z',
       labelVisible: true,
-      centroid: [77.599, 12.964],
+      centroid: [77.6, 12.961],
     },
   },
   {
     type: 'Feature',
     id: 'terr-opp-sara',
-    geometry: makeBoxPolygon(77.596, 12.969, 0.005, 0.005),
+    geometry: makeOrganicPolygon(77.592, 12.964, 0.007, 0.006, 8.4),
     properties: {
       id: 'terr-opp-sara',
       ownerId: 'opp-sara',
@@ -240,7 +292,26 @@ export const MOCK_TERRITORY_FEATURES: TerritoryFeature[] = [
       protectedUntil: new Date(Date.now() + 8 * 3600_000).toISOString(),
       lastExpandedAt: '2026-12-14T16:00:00.000Z',
       labelVisible: true,
-      centroid: [77.596, 12.969],
+      centroid: [77.592, 12.964],
+    },
+  },
+  {
+    type: 'Feature',
+    id: 'terr-neutral-1',
+    geometry: makeOrganicPolygon(77.614, 12.959, 0.007, 0.006, 9.2),
+    properties: {
+      id: 'terr-neutral-1',
+      ownerId: 'neutral',
+      ownerUsername: 'unclaimed',
+      ownerDisplayName: 'Unclaimed Zone',
+      name: 'Trinity Commons',
+      areaM2: 1_240_000,
+      status: 'active',
+      ownershipClass: 'neutral',
+      protectedUntil: null,
+      lastExpandedAt: '2026-12-15T04:00:00.000Z',
+      labelVisible: true,
+      centroid: [77.614, 12.959],
     },
   },
 ];
@@ -356,12 +427,12 @@ export const MOCK_AVAILABLE_CAPTURE: CaptureAttemptDto = {
   attackerId: MOCK_ATUL_USER.id,
   defenderId: 'opp-kiran',
   territoryId: 'terr-opp-kiran',
-  territoryName: 'MG Road Strip',
+  territoryName: 'Midtown Runners',
   activityId: 'act-live-1',
   state: 'available',
   progressPct: 0,
   capturedAreaM2: 0,
-  targetAreaM2: 25000,
+  targetAreaM2: 8_420_000,
   startedAt: new Date().toISOString(),
   resolvedAt: null,
 };

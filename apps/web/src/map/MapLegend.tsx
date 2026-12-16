@@ -2,18 +2,21 @@ import { ChevronDown, ChevronUp, Layers } from 'lucide-react';
 import { useState } from 'react';
 
 const LEGEND_ITEMS = [
-  { label: 'Own Zone', color: 'bg-territory-player', pattern: 'Solid border' },
-  { label: 'Opponent Zone', color: 'bg-territory-opponent', pattern: 'Dashed border' },
-  { label: 'Under Attack', color: 'bg-territory-attack', pattern: 'Alert dotted' },
-  { label: 'Capturing', color: 'bg-territory-capture', pattern: 'Amber pulse' },
-  { label: 'Protected Shield', color: 'bg-territory-protected', pattern: 'Shield dash' },
+  { label: 'Your Territory', dotClass: 'bg-territory-player', pattern: 'Solid border' },
+  { label: 'Opponent Territory', dotClass: 'bg-territory-opponent', pattern: 'Dashed border' },
+  { label: 'Neutral', dotClass: 'bg-territory-neutral', pattern: 'Unclaimed' },
+  { label: 'Capture Zone', dotClass: 'bg-territory-capture', pattern: 'Contested' },
+  { label: 'Under Attack', dotClass: 'bg-territory-attack', pattern: 'Alert border' },
+  { label: 'Protected Shield', dotClass: 'bg-territory-protected', pattern: 'Shielded' },
+  { label: 'Your Route', lineClass: 'bg-map-route', pattern: 'Live trail' },
+  { label: 'Your Location', ringClass: 'bg-map-location ring-2 ring-white', pattern: 'GPS beacon' },
 ];
 
 export function MapLegend() {
   const [open, setOpen] = useState(false);
 
   return (
-    <div className="rounded-lg border border-border-strong bg-bg-surface/95 text-xs shadow-floating backdrop-blur">
+    <div className="rounded-lg border border-border-strong bg-bg-surface text-xs shadow-floating">
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
@@ -32,7 +35,13 @@ export function MapLegend() {
           {LEGEND_ITEMS.map((item) => (
             <li key={item.label} className="flex items-center justify-between gap-4">
               <span className="flex items-center gap-2 text-text-secondary">
-                <span className={`h-3 w-3 rounded-sm ${item.color}`} />
+                {item.lineClass ? (
+                  <span className={`inline-block h-1 w-3.5 rounded-full ${item.lineClass}`} />
+                ) : item.ringClass ? (
+                  <span className={`inline-block h-2.5 w-2.5 rounded-full ${item.ringClass}`} />
+                ) : (
+                  <span className={`inline-block h-3 w-3 rounded-sm ${item.dotClass}`} />
+                )}
                 <span>{item.label}</span>
               </span>
               <span className="text-[11px] text-text-muted">{item.pattern}</span>

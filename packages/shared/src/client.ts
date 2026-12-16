@@ -11,6 +11,7 @@ import type {
   CaptureAttemptDto,
   CreateReport,
   FinishActivityRequest,
+  ForgotPasswordRequest,
   HomeSummaryDto,
   LeaderboardQuery,
   LeaderboardResponseDto,
@@ -25,12 +26,14 @@ import type {
   RegisterDeviceToken,
   RegisterRequest,
   RenameTerritoryRequest,
+  ResetPasswordRequest,
   StartActivityRequest,
   TerritoryEventDto,
   TerritoryFeatureCollection,
   TerritoryFeatureProperties,
   UpdateProfile,
   UpdateUserSettings,
+  UserProfileResponse,
   UserSettings,
 } from './schemas.js';
 
@@ -195,6 +198,20 @@ export class PerimeterApiClient {
     });
   }
 
+  forgotPassword(payload: ForgotPasswordRequest) {
+    return this.request<{ sent: boolean }>('/v1/auth/forgot-password', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  resetPassword(payload: ResetPasswordRequest) {
+    return this.request<{ reset: boolean }>('/v1/auth/reset-password', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
   // Users & Settings
   getMe() {
     return this.request<PublicUserSummary>('/v1/me');
@@ -235,12 +252,7 @@ export class PerimeterApiClient {
   }
 
   getUserProfile(username: string) {
-    return this.request<{
-      user: PublicUserSummary;
-      stats: { territoryAreaM2: number; activitiesCount: number; capturesCount: number } | null;
-      territories: TerritoryFeatureProperties[];
-      visibilityRestricted: boolean;
-    }>(`/v1/users/${encodeURIComponent(username)}`);
+    return this.request<UserProfileResponse>(`/v1/users/${encodeURIComponent(username)}`);
   }
 
   searchUsers(q: string) {

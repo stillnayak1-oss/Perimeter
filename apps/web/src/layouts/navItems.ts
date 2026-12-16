@@ -1,13 +1,15 @@
 import {
+  Activity,
+  Award,
+  Bell,
   Home,
   Map,
   Plus,
+  Settings,
+  Shield,
   Trophy,
   User,
-  Shield,
-  Award,
-  Bell,
-  Settings,
+  Users,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -27,7 +29,9 @@ export const PRIMARY_NAV_ITEMS: NavItem[] = [
 ];
 
 export const SECONDARY_NAV_ITEMS: NavItem[] = [
-  { to: '/territories', label: 'My Territories', icon: Shield },
+  { to: '/territories', label: 'Territories', icon: Shield },
+  { to: '/activities', label: 'Activities', icon: Activity },
+  { to: '/players', label: 'Players', icon: Users },
   { to: '/achievements', label: 'Achievements', icon: Award },
   { to: '/notifications', label: 'Alerts', icon: Bell },
   { to: '/settings', label: 'Settings', icon: Settings },

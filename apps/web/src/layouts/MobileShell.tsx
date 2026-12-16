@@ -13,7 +13,7 @@ export function MobileShell({ header, children, unreadNotifications = 0 }: Mobil
   return (
     <div className="flex min-h-screen flex-col bg-bg-canvas text-text-primary md:hidden">
       {header && (
-        <header className="sticky top-0 z-30 border-b border-border-subtle bg-bg-surface/95 px-4 py-2.5 backdrop-blur">
+        <header className="sticky top-0 z-30 border-b border-border-subtle bg-bg-surface px-4 py-2.5">
           {header}
         </header>
       )}
@@ -22,7 +22,7 @@ export function MobileShell({ header, children, unreadNotifications = 0 }: Mobil
 
       <nav
         aria-label="Primary mobile navigation"
-        className="fixed inset-x-0 bottom-0 z-30 border-t border-border-strong bg-bg-surface/95 px-2 pb-safe backdrop-blur"
+        className="fixed inset-x-0 bottom-0 z-30 border-t border-border-strong bg-bg-surface px-2 pb-safe"
       >
         <ul className="mx-auto flex max-w-md items-center justify-around py-1.5">
           {PRIMARY_NAV_ITEMS.map((item) => {

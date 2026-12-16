@@ -17,7 +17,7 @@ const sizeClasses = {
 
 export function Avatar({ src, name, size = 'md', online, className }: AvatarProps) {
   return (
-    <div className={cn('relative inline-flex shrink-0', className)}>
+    <div aria-hidden="true" className={cn('relative inline-flex shrink-0', className)}>
       {src ? (
         <img
           src={src}
@@ -29,7 +29,6 @@ export function Avatar({ src, name, size = 'md', online, className }: AvatarProp
         />
       ) : (
         <div
-          aria-label={name}
           className={cn(
             'flex items-center justify-center rounded-full border border-border-strong bg-bg-elevated font-semibold text-territory-player',
             sizeClasses[size],
@@ -40,7 +39,6 @@ export function Avatar({ src, name, size = 'md', online, className }: AvatarProp
       )}
       {online !== undefined && (
         <span
-          aria-label={online ? 'Active now' : 'Offline'}
           className={cn(
             'absolute bottom-0 right-0 h-3 w-3 rounded-full border-2 border-bg-surface',
             online ? 'bg-status-success' : 'bg-slate-500',

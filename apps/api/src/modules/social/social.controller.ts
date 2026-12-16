@@ -130,6 +130,8 @@ export function registerSocialAndSafetyRoutes(
         scope: q.scope,
         period: q.period,
         category: q.category,
+        lat: q.lat,
+        lng: q.lng,
         limit: q.limit,
       });
       return { data };

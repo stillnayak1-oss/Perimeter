@@ -1,10 +1,13 @@
 import {
   ErrorCodes,
   NotificationPrefsSchema,
+  type AchievementDto,
+  type ActivityDto,
   type PublicUserSummary,
   type TerritoryFeatureProperties,
   type UpdateProfile,
   type UpdateUserSettings,
+  type UserProfileResponse,
   type UserSettings,
 } from '@perimeter/shared';
 import type { PrismaClient } from '@prisma/client';
@@ -193,7 +196,7 @@ export class UsersService {
     };
   }
 
-  async getPublicProfile(viewerId: string | null, username: string) {
+  async getPublicProfile(viewerId: string | null, username: string): Promise<UserProfileResponse> {
     const target = await this.prisma.user.findFirst({
       where: { username, deletedAt: null },
       include: { settings: true },
@@ -247,37 +250,82 @@ export class UsersService {
         },
         stats: null,
         territories: [] as TerritoryFeatureProperties[],
+        recentActivities: [] as ActivityDto[],
+        achievements: [] as AchievementDto[],
         visibilityRestricted: true,
       };
     }
 
-    const [activitiesCount, capturesCount, territoryRows] = await Promise.all([
-      this.prisma.activity.count({ where: { userId: target.id, status: 'finished' } }),
-      this.prisma.captureAttempt.count({ where: { attackerId: target.id, state: 'captured' } }),
-      canTerritory
-        ? this.prisma.$queryRawUnsafe<
-            Array<{
-              id: string;
-              name: string;
-              area_m2: number;
-              status: TerritoryFeatureProperties['status'];
-              protected_until: Date | null;
-              last_expanded_at: Date | null;
-              lng: number;
-              lat: number;
-            }>
-          >(
-            `SELECT id::text, name, area_m2::float8 AS area_m2, status::text,
-                    protected_until, last_expanded_at,
-                    COALESCE(ST_X(centroid), 0) AS lng,
-                    COALESCE(ST_Y(centroid), 0) AS lat
-             FROM territories
-             WHERE owner_id = $1::uuid
-             ORDER BY area_m2 DESC`,
-            target.id,
-          )
-        : Promise.resolve([]),
-    ]);
+    const isOwner = viewerId === target.id;
+    const [activityAgg, capturesCount, territoryRows, activityRows, achievementRows] =
+      await Promise.all([
+        this.prisma.activity.aggregate({
+          where: { userId: target.id, status: 'finished' },
+          _count: { _all: true },
+          _sum: { distanceM: true },
+        }),
+        this.prisma.captureAttempt.count({ where: { attackerId: target.id, state: 'captured' } }),
+        canTerritory
+          ? this.prisma.$queryRawUnsafe<
+              Array<{
+                id: string;
+                name: string;
+                area_m2: number;
+                status: TerritoryFeatureProperties['status'];
+                protected_until: Date | null;
+                last_expanded_at: Date | null;
+                lng: number;
+                lat: number;
+                geom_geojson: string | null;
+              }>
+            >(
+              `SELECT id::text, name, area_m2::float8 AS area_m2, status::text,
+                      protected_until, last_expanded_at,
+                      COALESCE(ST_X(centroid), 0) AS lng,
+                      COALESCE(ST_Y(centroid), 0) AS lat,
+                      ST_AsGeoJSON(geom) AS geom_geojson
+               FROM territories
+               WHERE owner_id = $1::uuid
+               ORDER BY area_m2 DESC`,
+              target.id,
+            )
+          : Promise.resolve([]),
+        this.prisma.$queryRawUnsafe<
+          Array<{
+            id: string;
+            client_activity_id: string;
+            user_id: string;
+            type: ActivityDto['type'];
+            status: ActivityDto['status'];
+            started_at: Date;
+            ended_at: Date | null;
+            distance_m: number;
+            duration_s: number;
+            avg_pace_s_per_km: number | null;
+            avg_speed_mps: number | null;
+            visibility: ActivityDto['visibility'];
+            is_synced: boolean;
+            trust_score: number;
+            route_geojson: string | null;
+          }>
+        >(
+          `SELECT id::text, client_activity_id::text, user_id::text,
+                  type::text, status::text, started_at, ended_at,
+                  distance_m, duration_s, avg_pace_s_per_km, avg_speed_mps,
+                  visibility::text, is_synced, trust_score,
+                  CASE WHEN route IS NOT NULL THEN ST_AsGeoJSON(route) ELSE NULL END AS route_geojson
+           FROM activities
+           WHERE user_id = $1::uuid AND status = 'finished'::"ActivityStatus"
+           ORDER BY started_at DESC
+           LIMIT 6`,
+          target.id,
+        ),
+        this.prisma.userAchievement.findMany({
+          where: { userId: target.id },
+          include: { achievement: true },
+          orderBy: { unlockedAt: 'desc' },
+        }),
+      ]);
 
     const territories: TerritoryFeatureProperties[] = territoryRows.map((row) => ({
       id: row.id,
@@ -287,12 +335,63 @@ export class UsersService {
       name: row.name,
       areaM2: Number(row.area_m2),
       status: row.status,
-      ownershipClass: viewerId === target.id ? 'own' : row.status === 'protected' ? 'protected' : 'opponent',
+      ownershipClass: isOwner ? 'own' : row.status === 'protected' ? 'protected' : 'opponent',
       protectedUntil: row.protected_until ? row.protected_until.toISOString() : null,
       lastExpandedAt: row.last_expanded_at ? row.last_expanded_at.toISOString() : null,
       labelVisible: true,
       centroid: [Number(row.lng), Number(row.lat)],
+      geometry: row.geom_geojson ? JSON.parse(row.geom_geojson) : null,
     }));
+
+    const recentActivities: ActivityDto[] = [];
+    for (const row of activityRows) {
+      if (!this.privacy.canViewActivity(ctx, row.visibility, settings.activityVisibility)) {
+        continue;
+      }
+      let routeGeoJson: ActivityDto['routeGeoJson'] = null;
+      if (row.route_geojson) {
+        const parsed = JSON.parse(row.route_geojson) as {
+          type: 'LineString';
+          coordinates: Array<[number, number]>;
+        };
+        const trimmedCoords = this.privacy.trimRouteCoordinates(parsed.coordinates, isOwner);
+        if (trimmedCoords) {
+          routeGeoJson = { type: 'LineString', coordinates: trimmedCoords };
+        }
+      }
+      recentActivities.push({
+        id: row.id,
+        clientActivityId: row.client_activity_id,
+        userId: row.user_id,
+        type: row.type,
+        status: row.status,
+        startedAt: row.started_at.toISOString(),
+        endedAt: row.ended_at ? row.ended_at.toISOString() : null,
+        distanceM: Number(row.distance_m),
+        durationS: Number(row.duration_s),
+        avgPaceSecPerKm: row.avg_pace_s_per_km !== null ? Number(row.avg_pace_s_per_km) : null,
+        avgSpeedMps: row.avg_speed_mps !== null ? Number(row.avg_speed_mps) : null,
+        visibility: row.visibility,
+        isSynced: row.is_synced,
+        trustScore: Number(row.trust_score),
+        routeGeoJson,
+      });
+    }
+
+    const achievements: AchievementDto[] = achievementRows.map((ua) => {
+      const rule = (ua.achievement.rule ?? { target: 1 }) as { target?: number };
+      return {
+        id: ua.achievement.id,
+        key: ua.achievement.key,
+        title: ua.achievement.title,
+        description: ua.achievement.description,
+        icon: ua.achievement.icon,
+        xpReward: ua.achievement.xpReward,
+        progress: ua.progress,
+        target: Number(rule.target ?? 1),
+        unlockedAt: ua.unlockedAt ? ua.unlockedAt.toISOString() : null,
+      };
+    });
 
     const totalArea = territories.reduce((sum, t) => sum + t.areaM2, 0);
 
@@ -300,10 +399,13 @@ export class UsersService {
       user: toPublicUser(target),
       stats: {
         territoryAreaM2: totalArea,
-        activitiesCount,
+        distanceM: Number(activityAgg._sum.distanceM ?? 0),
+        activitiesCount: activityAgg._count._all,
         capturesCount,
       },
       territories,
+      recentActivities,
+      achievements,
       visibilityRestricted: false,
     };
   }

@@ -12,7 +12,8 @@ const EnvSchema = z.object({
 
   DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
   DIRECT_DATABASE_URL: z.string().optional(),
-  REDIS_URL: z.string().min(1, 'REDIS_URL is required'),
+  DATABASE_URL_UNPOOLED: z.string().optional(),
+  REDIS_URL: z.string().optional().default(''),
 
   JWT_ACCESS_SECRET: z.string().min(32, 'JWT_ACCESS_SECRET must be at least 32 characters'),
   JWT_ACCESS_TTL: z.string().default('15m'),
@@ -47,6 +48,9 @@ const EnvSchema = z.object({
   MAILER_PROVIDER: z.enum(['console', 'resend', 'ses']).default('console'),
   MAILER_FROM: z.string().default('noreply@perimeter.local'),
   RESEND_API_KEY: z.string().optional().default(''),
+  AWS_SES_REGION: z.string().optional().default('us-east-1'),
+  AWS_ACCESS_KEY_ID: z.string().optional().default(''),
+  AWS_SECRET_ACCESS_KEY: z.string().optional().default(''),
 
   SENTRY_DSN: z.string().optional().default(''),
   OTEL_EXPORTER_OTLP_ENDPOINT: z.string().optional().default(''),

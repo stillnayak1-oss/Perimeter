@@ -3,6 +3,7 @@ import type { LayerSpecification } from 'maplibre-gl';
 export const TERRITORY_SOURCE_ID = 'perimeter-territories';
 export const ROUTE_SOURCE_ID = 'perimeter-active-route';
 export const PLAYERS_SOURCE_ID = 'perimeter-nearby-players';
+export const LOCATION_SOURCE_ID = 'perimeter-current-location';
 
 export const territoryFillLayer: LayerSpecification = {
   id: 'territory-fill',
@@ -87,17 +88,23 @@ export const territoryLabelLayer: LayerSpecification = {
   id: 'territory-labels',
   type: 'symbol',
   source: TERRITORY_SOURCE_ID,
-  minzoom: 13,
+  minzoom: 12.6,
   layout: {
-    'text-field': ['get', 'name'],
-    'text-size': 12,
+    'text-field': [
+      'concat',
+      ['get', 'name'],
+      '\n',
+      ['to-string', ['/', ['round', ['/', ['get', 'areaM2'], 100000]], 10]],
+      ' km²',
+    ],
+    'text-size': 11,
     'text-allow-overlap': false,
-    'text-padding': 6,
+    'text-padding': 8,
   },
   paint: {
     'text-color': '#f8fafc',
     'text-halo-color': '#090d16',
-    'text-halo-width': 1.5,
+    'text-halo-width': 1.75,
   },
 };
 
@@ -120,9 +127,32 @@ export const nearbyPlayersLayer: LayerSpecification = {
   type: 'circle',
   source: PLAYERS_SOURCE_ID,
   paint: {
-    'circle-radius': 6,
+    'circle-radius': 7,
     'circle-color': '#f97316',
-    'circle-stroke-width': 2,
+    'circle-stroke-width': 2.5,
     'circle-stroke-color': '#090d16',
+  },
+};
+
+export const currentLocationHaloLayer: LayerSpecification = {
+  id: 'current-location-halo',
+  type: 'circle',
+  source: LOCATION_SOURCE_ID,
+  paint: {
+    'circle-radius': 16,
+    'circle-color': '#10b981',
+    'circle-opacity': 0.24,
+  },
+};
+
+export const currentLocationCoreLayer: LayerSpecification = {
+  id: 'current-location-core',
+  type: 'circle',
+  source: LOCATION_SOURCE_ID,
+  paint: {
+    'circle-radius': 7,
+    'circle-color': '#34d399',
+    'circle-stroke-width': 3,
+    'circle-stroke-color': '#f8fafc',
   },
 };

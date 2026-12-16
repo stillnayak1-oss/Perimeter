@@ -21,7 +21,7 @@ const variantClasses: Record<ButtonVariant, string> = {
   secondary:
     'bg-bg-elevated text-text-primary border border-border-strong hover:bg-slate-800 active:scale-[0.98]',
   danger:
-    'bg-territory-attack text-white hover:brightness-110 active:scale-[0.98] shadow-glowAttack',
+    'bg-red-600 text-white hover:bg-red-500 active:scale-[0.98] shadow-glowAttack',
   capture:
     'bg-territory-capture text-slate-950 hover:brightness-110 active:scale-[0.98] font-semibold',
   ghost:

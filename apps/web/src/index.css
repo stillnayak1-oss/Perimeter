@@ -10,10 +10,39 @@
     min-height: 100%;
     background-color: var(--bg-canvas);
     color: var(--text-primary);
+    font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
   }
 
   *:focus-visible {
     outline: 2px solid var(--territory-captured);
     outline-offset: 2px;
+  }
+}
+
+@layer utilities {
+  .text-display {
+    @apply text-4xl font-bold tracking-tight sm:text-5xl;
+  }
+  .text-h1 {
+    @apply text-2xl font-bold tracking-tight sm:text-3xl;
+  }
+  .text-h2 {
+    @apply text-lg font-semibold tracking-tight sm:text-xl;
+  }
+  .text-h3 {
+    @apply text-base font-semibold;
+  }
+  .text-metric {
+    @apply font-mono font-bold tracking-tight tabular-nums;
+  }
+  .text-caption {
+    @apply text-xs font-medium text-text-muted;
+  }
+  .text-label {
+    @apply text-[11px] font-semibold uppercase tracking-wider text-text-muted;
   }
 }

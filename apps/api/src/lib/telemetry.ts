@@ -1,7 +1,10 @@
+import { getNodeAutoInstrumentations } from '@opentelemetry/auto-instrumentations-node';
+import { NodeSDK } from '@opentelemetry/sdk-node';
 import * as Sentry from '@sentry/node';
 import type { AppEnv } from '../config/env.js';
 
 let initialized = false;
+let otelSdk: NodeSDK | null = null;
 
 export function initTelemetry(env: AppEnv): void {
   if (initialized) return;
@@ -20,6 +23,27 @@ export function initTelemetry(env: AppEnv): void {
         return event;
       },
     });
+  }
+
+  if (env.OTEL_EXPORTER_OTLP_ENDPOINT) {
+    process.env.OTEL_SERVICE_NAME = env.OTEL_SERVICE_NAME;
+    process.env.OTEL_EXPORTER_OTLP_ENDPOINT = env.OTEL_EXPORTER_OTLP_ENDPOINT;
+    otelSdk = new NodeSDK({
+      serviceName: env.OTEL_SERVICE_NAME,
+      instrumentations: [
+        getNodeAutoInstrumentations({
+          '@opentelemetry/instrumentation-fs': { enabled: false },
+        }),
+      ],
+    });
+    otelSdk.start();
+  }
+}
+
+export async function shutdownTelemetry(): Promise<void> {
+  if (otelSdk) {
+    await otelSdk.shutdown().catch(() => {});
+    otelSdk = null;
   }
 }
 

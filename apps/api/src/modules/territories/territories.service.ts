@@ -34,6 +34,7 @@ export class TerritoriesService {
         last_expanded_at: Date | null;
         lng: number;
         lat: number;
+        geom_geojson: string | null;
       }>
     >(
       `SELECT t.id::text, t.owner_id::text, u.username::text AS owner_username,
@@ -41,7 +42,8 @@ export class TerritoriesService {
               t.area_m2::float8 AS area_m2, t.status::text,
               t.protected_until, t.last_expanded_at,
               COALESCE(ST_X(t.centroid), 0) AS lng,
-              COALESCE(ST_Y(t.centroid), 0) AS lat
+              COALESCE(ST_Y(t.centroid), 0) AS lat,
+              ST_AsGeoJSON(t.geom) AS geom_geojson
        FROM territories t
        JOIN users u ON u.id = t.owner_id
        WHERE t.owner_id = $1::uuid
@@ -69,6 +71,7 @@ export class TerritoriesService {
       lastExpandedAt: r.last_expanded_at ? r.last_expanded_at.toISOString() : null,
       labelVisible: true,
       centroid: [Number(r.lng), Number(r.lat)],
+      geometry: r.geom_geojson ? JSON.parse(r.geom_geojson) : null,
     }));
   }
 
@@ -86,6 +89,7 @@ export class TerritoriesService {
         last_expanded_at: Date | null;
         lng: number;
         lat: number;
+        geom_geojson: string | null;
         territory_visibility: 'public' | 'friends' | 'private';
         profile_visibility: 'public' | 'friends' | 'private';
         activity_visibility: 'public' | 'friends' | 'private';
@@ -98,6 +102,7 @@ export class TerritoriesService {
               t.protected_until, t.last_expanded_at,
               COALESCE(ST_X(t.centroid), 0) AS lng,
               COALESCE(ST_Y(t.centroid), 0) AS lat,
+              ST_AsGeoJSON(t.geom) AS geom_geojson,
               COALESCE(s.territory_visibility::text, 'public') AS territory_visibility,
               COALESCE(s.profile_visibility::text, 'public') AS profile_visibility,
               COALESCE(s.activity_visibility::text, 'public') AS activity_visibility,
@@ -165,6 +170,7 @@ export class TerritoriesService {
       lastExpandedAt: row.last_expanded_at ? row.last_expanded_at.toISOString() : null,
       labelVisible: true,
       centroid: [Number(row.lng), Number(row.lat)],
+      geometry: row.geom_geojson ? JSON.parse(row.geom_geojson) : null,
     };
   }
 

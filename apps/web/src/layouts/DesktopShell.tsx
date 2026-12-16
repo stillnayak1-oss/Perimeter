@@ -78,7 +78,7 @@ export function DesktopShell({
                       <span>{item.label}</span>
                     </span>
                     {item.to === '/notifications' && unreadNotifications > 0 && (
-                      <span className="rounded-full bg-territory-attack px-2 py-0.5 font-mono text-[11px] font-bold text-white">
+                      <span className="rounded-full bg-red-600 px-2 py-0.5 font-mono text-[11px] font-bold text-white">
                         {unreadNotifications}
                       </span>
                     )}
@@ -97,7 +97,7 @@ export function DesktopShell({
 
       <div className="flex min-w-0 flex-1 flex-col">
         {header && (
-          <header className="sticky top-0 z-20 border-b border-border-subtle bg-bg-surface/95 px-6 py-3 backdrop-blur">
+          <header className="sticky top-0 z-20 border-b border-border-subtle bg-bg-surface px-6 py-3">
             {header}
           </header>
         )}

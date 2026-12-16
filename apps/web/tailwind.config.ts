@@ -35,6 +35,15 @@ export default {
           danger: 'var(--status-danger)',
           info: 'var(--status-info)',
         },
+        accent: {
+          primary: 'var(--accent-primary)',
+          secondary: 'var(--accent-secondary)',
+        },
+        map: {
+          route: 'var(--route-color)',
+          location: 'var(--current-location)',
+          capture: 'var(--capture-zone)',
+        },
       },
       spacing: {
         1: 'var(--space-1)',

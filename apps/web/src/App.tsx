@@ -1,13 +1,15 @@
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { MotionConfig } from 'framer-motion';
+import { Bell } from 'lucide-react';
 import { lazy, Suspense, useEffect } from 'react';
-import { BrowserRouter, Navigate, Outlet, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, Link, Navigate, Outlet, Route, Routes } from 'react-router-dom';
 import { apiClient, USE_MOCKS } from './api/client';
 import { queryKeys } from './api/queryKeys';
-import { Skeleton, StatusIndicator } from './design-system';
+import { Avatar, Skeleton, StatusIndicator } from './design-system';
+import { useAuthStore } from './features/auth/authStore';
 import { PublicOnly, RequireAuth } from './features/auth/RouteGuards';
 import { AppShell } from './layouts/AppShell';
-import { MOCK_NOTIFICATIONS, MOCK_SETTINGS } from './mocks/mockWorld';
+import { MOCK_ATUL_USER, MOCK_NOTIFICATIONS, MOCK_SETTINGS } from './mocks/mockWorld';
 import { useConnectivityStore } from './offline/connectivityStore';
 import { flushOfflineQueue } from './offline/syncEngine';
 
@@ -24,6 +26,9 @@ const LoginPage = lazy(() =>
 const RegisterPage = lazy(() =>
   import('./features/auth/RegisterPage').then((m) => ({ default: m.RegisterPage })),
 );
+const ResetPasswordPage = lazy(() =>
+  import('./features/auth/ResetPasswordPage').then((m) => ({ default: m.ResetPasswordPage })),
+);
 const HomePage = lazy(() =>
   import('./features/home/HomePage').then((m) => ({ default: m.HomePage })),
 );
@@ -36,6 +41,12 @@ const ActiveActivityPage = lazy(() =>
 );
 const ActivityResultPage = lazy(() =>
   import('./features/activity/ActivityResultPage').then((m) => ({ default: m.ActivityResultPage })),
+);
+const ActivitiesPage = lazy(() =>
+  import('./features/activity/ActivitiesPage').then((m) => ({ default: m.ActivitiesPage })),
+);
+const PlayersPage = lazy(() =>
+  import('./features/profile/PlayersPage').then((m) => ({ default: m.PlayersPage })),
 );
 const CapturePage = lazy(() =>
   import('./features/capture/CapturePage').then((m) => ({ default: m.CapturePage })),
@@ -80,6 +91,21 @@ const queryClient = new QueryClient({
 
 function AuthenticatedLayout() {
   const { syncState, pendingCount, setOnline } = useConnectivityStore();
+  const storeUser = useAuthStore((s) => s.user);
+  const setUser = useAuthStore((s) => s.setUser);
+  const viewer = storeUser ?? (USE_MOCKS ? MOCK_ATUL_USER : null);
+
+  const meQuery = useQuery({
+    queryKey: queryKeys.me,
+    enabled: !USE_MOCKS,
+    queryFn: () => apiClient.getMe(),
+  });
+
+  useEffect(() => {
+    if (meQuery.data) {
+      setUser(meQuery.data);
+    }
+  }, [meQuery.data, setUser]);
 
   const notificationsQuery = useQuery({
     queryKey: queryKeys.notifications,
@@ -118,14 +144,36 @@ function AuthenticatedLayout() {
           unreadNotifications={unreadCount}
           header={
             <div className="flex items-center justify-between gap-3">
-              <span className="font-mono text-sm font-bold tracking-wider text-territory-player">
+              <Link
+                to="/home"
+                className="font-mono text-sm font-bold tracking-wider text-territory-player"
+              >
                 PERIMETER
-              </span>
-              <div className="flex items-center gap-2">
+              </Link>
+              <div className="flex items-center gap-3">
                 {pendingCount > 0 && (
                   <span className="text-xs text-text-muted">{pendingCount} queued</span>
                 )}
                 <StatusIndicator status={syncState} />
+                <Link
+                  to="/notifications"
+                  aria-label="Notifications"
+                  className="relative flex h-9 w-9 items-center justify-center rounded-lg border border-border-subtle bg-bg-elevated text-text-secondary hover:text-text-primary"
+                >
+                  <Bell className="h-4 w-4" aria-hidden="true" />
+                  {unreadCount > 0 && (
+                    <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-territory-attack" />
+                  )}
+                </Link>
+                <Link to="/profile" title="Profile">
+                  <span className="sr-only">Profile</span>
+                  <Avatar
+                    src={viewer?.avatarUrl ?? null}
+                    name={viewer?.displayName ?? 'Runner'}
+                    size="sm"
+                    online
+                  />
+                </Link>
               </div>
             </div>
           }
@@ -163,6 +211,14 @@ export function App() {
                 </PublicOnly>
               }
             />
+            <Route
+              path="/reset-password"
+              element={
+                <PublicOnly>
+                  <ResetPasswordPage />
+                </PublicOnly>
+              }
+            />
 
             <Route
               element={
@@ -176,6 +232,8 @@ export function App() {
               <Route path="/activity/start" element={<StartActivityPage />} />
               <Route path="/activity/active" element={<ActiveActivityPage />} />
               <Route path="/activity/result/:id" element={<ActivityResultPage />} />
+              <Route path="/activities" element={<ActivitiesPage />} />
+              <Route path="/players" element={<PlayersPage />} />
               <Route path="/capture" element={<CapturePage />} />
               <Route path="/territories" element={<MyTerritoriesPage />} />
               <Route path="/territories/:id/history" element={<TerritoryHistoryPage />} />

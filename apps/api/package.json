@@ -10,9 +10,9 @@
     "start": "node dist/server.js",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
-    "db:generate": "prisma generate",
-    "db:migrate": "prisma migrate deploy",
-    "db:migrate:dev": "prisma migrate dev",
+    "db:generate": "node prisma/run-prisma.mjs generate",
+    "db:migrate": "node prisma/run-prisma.mjs migrate deploy",
+    "db:migrate:dev": "node prisma/run-prisma.mjs migrate dev",
     "db:seed": "tsx prisma/seed.ts",
     "openapi:export": "tsx src/scripts/export-openapi.ts"
   },

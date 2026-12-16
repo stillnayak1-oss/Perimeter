@@ -40,7 +40,7 @@ export function AchievementCard({ achievement, className }: AchievementCardProps
             {unlocked ? <Award className="h-5 w-5" /> : <Lock className="h-5 w-5" />}
           </div>
           <div>
-            <h4 className="text-sm font-semibold text-text-primary">{achievement.title}</h4>
+            <p className="text-sm font-semibold text-text-primary">{achievement.title}</p>
             <p className="mt-0.5 text-xs text-text-muted">{achievement.description}</p>
           </div>
         </div>

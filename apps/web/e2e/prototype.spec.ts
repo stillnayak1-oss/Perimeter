@@ -20,21 +20,21 @@ test.describe('Perimeter Full Prototype Flow & Accessibility', () => {
     // Enter mock mode
     await page.getByRole('button', { name: /Enter Offline Demo/i }).click();
     await expect(page).toHaveURL(/\/home/);
-    await expect(page.getByText(/12\.84 km² Controlled/i)).toBeVisible();
+    await expect(page.getByText(/12\.84 km²/i)).toBeVisible();
 
-    // Start Activity -> Active -> Finish Loop -> Result
+    // Start Activity -> Active -> Finish -> Result
     await page.getByRole('button', { name: /Start Activity/i }).first().click();
     await expect(page).toHaveURL(/\/activity\/start/);
-    await page.getByRole('button', { name: /RECORDING/i }).click();
+    await page.getByRole('button', { name: /START RUN/i }).click();
     await expect(page).toHaveURL(/\/activity\/active/);
-    await page.getByRole('button', { name: /Finish Loop/i }).click();
+    await page.getByRole('button', { name: /^Finish$/i }).click();
     await expect(page).toHaveURL(/\/activity\/result\//);
 
     // Map -> Capture flow
-    await page.getByRole('button', { name: /View on Map/i }).click();
+    await page.getByRole('button', { name: /View Territory/i }).click();
     await expect(page).toHaveURL(/\/map/);
     await page.goto('/capture');
-    await expect(page.getByText(/SECTOR CAPTURE/i)).toBeVisible();
+    await expect(page.getByText(/Territory Contest/i)).toBeVisible();
 
     // Leaderboard & Profile & My Territories & History
     await page.goto('/leaderboard');
