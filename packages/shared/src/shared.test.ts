@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   ApiError,
   ErrorCodes,
+  GpsPointInputSchema,
   PerimeterApiClient,
   RegisterRequestSchema,
   StartActivityRequestSchema,
@@ -57,6 +58,23 @@ describe('@perimeter/shared', () => {
       expect(receivedThis).not.toBe(client);
     } finally {
       globalThis.fetch = originalFetch;
+    }
+  });
+
+  it('tolerates nullish altitudeM/speedMps in GpsPointInputSchema from mobile browsers', () => {
+    const parsed = GpsPointInputSchema.safeParse({
+      seq: 0,
+      recordedAt: '2026-12-16T08:00:00.000Z',
+      lat: 27.988,
+      lng: 76.382,
+      accuracyM: 12,
+      speedMps: null,
+      altitudeM: null,
+    });
+    expect(parsed.success).toBe(true);
+    if (parsed.success) {
+      expect(parsed.data.speedMps).toBeUndefined();
+      expect(parsed.data.altitudeM).toBeUndefined();
     }
   });
 });

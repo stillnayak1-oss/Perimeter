@@ -49,11 +49,15 @@ export function registerErrorHandler(app: {
     }
 
     if (error instanceof ZodError) {
+      const issueSummary = error.issues
+        .slice(0, 3)
+        .map((issue) => `${issue.path.join('.') || 'body'}: ${issue.message}`)
+        .join('; ');
       const problem: ProblemDetails = {
         type: `https://perimeter.game/errors/${ErrorCodes.VALIDATION_ERROR}`,
         title: 'Validation Failed',
         status: 400,
-        detail: 'Request validation failed',
+        detail: issueSummary ? `Validation failed: ${issueSummary}` : 'Request validation failed',
         instance: request.url.split('?')[0],
         code: ErrorCodes.VALIDATION_ERROR,
         requestId: request.id,

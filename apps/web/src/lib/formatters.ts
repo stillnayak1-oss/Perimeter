@@ -21,10 +21,13 @@ export function formatArea(areaM2: number, units: UnitsSystem = 'metric'): strin
 
 export function formatDistance(distanceM: number, units: UnitsSystem = 'metric'): string {
   if (!Number.isFinite(distanceM) || distanceM <= 0) {
-    return units === 'imperial' ? '0.00 mi' : '0.00 km';
+    return units === 'imperial' ? '0 ft' : '0 m';
   }
   if (units === 'imperial') {
     const miles = distanceM / 1609.344;
+    if (distanceM < 160) {
+      return `${Math.round(distanceM * 3.28084)} ft`;
+    }
     return `${miles.toFixed(2)} mi`;
   }
   if (distanceM < 1000) {

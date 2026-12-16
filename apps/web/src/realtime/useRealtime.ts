@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { io, type Socket } from 'socket.io-client';
 import { USE_MOCKS, WS_BASE_URL } from '@/api/client';
 import { queryKeys } from '@/api/queryKeys';
@@ -117,16 +117,23 @@ export function useRealtime(): RealtimeState {
     };
   }, [accessToken, queryClient]);
 
-  return {
-    connected,
-    lastEventId: lastEventIdRef.current,
-    liveCaptureProgress,
-    underAttackAlert,
-    emitLocationUpdate: (payload) => {
-      socketRef.current?.emit('location:update', payload);
-    },
-    subscribeMapBbox: (bbox) => {
-      socketRef.current?.emit('map:subscribe', { bbox });
-    },
-  };
+  const emitLocationUpdate = useCallback<RealtimeState['emitLocationUpdate']>((payload) => {
+    socketRef.current?.emit('location:update', payload);
+  }, []);
+
+  const subscribeMapBbox = useCallback<RealtimeState['subscribeMapBbox']>((bbox) => {
+    socketRef.current?.emit('map:subscribe', { bbox });
+  }, []);
+
+  return useMemo(
+    () => ({
+      connected,
+      lastEventId: lastEventIdRef.current,
+      liveCaptureProgress,
+      underAttackAlert,
+      emitLocationUpdate,
+      subscribeMapBbox,
+    }),
+    [connected, liveCaptureProgress, underAttackAlert, emitLocationUpdate, subscribeMapBbox],
+  );
 }

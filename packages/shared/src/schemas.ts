@@ -137,10 +137,23 @@ export const GpsPointInputSchema = z.object({
   recordedAt: z.string().datetime(),
   lat: z.number().min(-90).max(90),
   lng: z.number().min(-180).max(180),
-  accuracyM: z.number().min(0).max(5000).default(10),
-  speedMps: z.number().min(0).max(200).optional(),
-  altitudeM: z.number().min(-500).max(10000).optional(),
-  isMockLocation: z.boolean().optional(),
+  accuracyM: z.number().min(0).max(50_000).default(10),
+  speedMps: z
+    .number()
+    .min(0)
+    .max(200)
+    .nullish()
+    .transform((v) => v ?? undefined),
+  altitudeM: z
+    .number()
+    .min(-500)
+    .max(10000)
+    .nullish()
+    .transform((v) => v ?? undefined),
+  isMockLocation: z
+    .boolean()
+    .nullish()
+    .transform((v) => v ?? undefined),
 });
 export type GpsPointInput = z.infer<typeof GpsPointInputSchema>;
 

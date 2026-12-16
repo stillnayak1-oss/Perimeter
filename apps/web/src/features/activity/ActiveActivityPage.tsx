@@ -1,14 +1,23 @@
 import type { ActivityDto, GeoJsonGeometry, GpsPointInput, TerritoryFeatureCollection } from '@perimeter/shared';
 import { useQuery } from '@tanstack/react-query';
-import { Pause, Play, Square, Swords, Trash2 } from 'lucide-react';
-import { lazy, Suspense, useEffect, useMemo, useRef } from 'react';
+import { Pause, Play, RefreshCw, Square, Swords, Trash2 } from 'lucide-react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { apiClient, USE_MOCKS } from '@/api/client';
 import { queryKeys } from '@/api/queryKeys';
 import { ActivityMetric, Badge, Button, Skeleton, StatusIndicator } from '@/design-system';
 import { useAuthStore } from '@/features/auth/authStore';
 import { formatDistance, formatDuration, formatPace } from '@/lib/formatters';
-import { bboxAround, getSavedLocation, haversineMeters, saveLocation } from '@/lib/geo';
+import {
+  bboxAround,
+  classifyGeolocationError,
+  evaluateGpsMovement,
+  getCurrentPositionWithFallback,
+  getSavedLocation,
+  haversineMeters,
+  sanitizeGpsPoint,
+  saveLocation,
+} from '@/lib/geo';
 import {
   MOCK_ATUL_USER,
   MOCK_CURRENT_LOCATION,
@@ -42,6 +51,14 @@ export function ActiveActivityPage() {
   const realtime = useRealtime();
   const setPendingCount = useConnectivityStore((s) => s.setPendingCount);
   const simSeqRef = useRef(0);
+  const emitLocationRef = useRef(realtime.emitLocationUpdate);
+  emitLocationRef.current = realtime.emitLocationUpdate;
+  const uploadInFlightRef = useRef(false);
+  const [gpsStatus, setGpsStatus] = useState<'ok' | 'acquiring' | 'weak' | 'denied' | 'error'>(
+    USE_MOCKS ? 'ok' : 'acquiring',
+  );
+  const [gpsErrorMsg, setGpsErrorMsg] = useState<string | null>(null);
+  const [gpsRetryToken, setGpsRetryToken] = useState(0);
 
   const settingsQuery = useQuery({
     queryKey: queryKeys.settings,
@@ -72,10 +89,13 @@ export function ActiveActivityPage() {
     }
   }, [machine.phase, navigate]);
 
-  // Screen Wake Lock while recording (outdoor safety)
+  // Screen Wake Lock while recording (re-acquired whenever returning from background)
   useEffect(() => {
     let wakeLock: { release: () => Promise<void> } | null = null;
-    if (machine.phase === 'recording' && 'wakeLock' in navigator) {
+    let active = true;
+
+    const requestWakeLock = () => {
+      if (!active || machine.phase !== 'recording' || !('wakeLock' in navigator)) return;
       (
         navigator as unknown as {
           wakeLock: { request: (t: string) => Promise<{ release: () => Promise<void> }> };
@@ -83,29 +103,48 @@ export function ActiveActivityPage() {
       ).wakeLock
         .request('screen')
         .then((lock) => {
-          wakeLock = lock;
+          if (active) {
+            wakeLock = lock;
+          } else {
+            void lock.release().catch(() => {});
+          }
         })
         .catch(() => {});
-    }
-    return () => {
-      void wakeLock?.release().catch(() => {});
     };
-  }, [machine.phase]);
 
-  // Wall-clock synced 1s timer tick (resilient to background throttling)
-  useEffect(() => {
-    if (machine.phase !== 'recording') return;
-    dispatch({ type: 'TICK_SECOND' });
-    const id = setInterval(() => dispatch({ type: 'TICK_SECOND' }), 1000);
+    requestWakeLock();
     const onVisibility = () => {
       if (document.visibilityState === 'visible') {
-        dispatch({ type: 'TICK_SECOND' });
+        requestWakeLock();
       }
     };
     document.addEventListener('visibilitychange', onVisibility);
     return () => {
+      active = false;
+      document.removeEventListener('visibilitychange', onVisibility);
+      void wakeLock?.release().catch(() => {});
+    };
+  }, [machine.phase]);
+
+  // Wall-clock synced timer tick (resilient to mobile sleep & tab throttling)
+  useEffect(() => {
+    if (machine.phase !== 'recording') return;
+    const syncClock = () => dispatch({ type: 'TICK_SECOND', nowMs: Date.now() });
+    syncClock();
+    const id = setInterval(syncClock, 500);
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        syncClock();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('focus', syncClock);
+    window.addEventListener('pageshow', syncClock);
+    return () => {
       clearInterval(id);
       document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('focus', syncClock);
+      window.removeEventListener('pageshow', syncClock);
     };
   }, [dispatch, machine.phase]);
 
@@ -133,98 +172,128 @@ export function ActiveActivityPage() {
     return () => clearInterval(simTimer);
   }, [dispatch, machine.phase]);
 
-  // Geolocation watcher + batched upload when using live API
+  // Geolocation watcher + batched upload when using live API (never restart on render ticks!)
   useEffect(() => {
     if (USE_MOCKS || machine.phase !== 'recording' || !machine.activityId) return;
 
+    let disposed = false;
     let watchId: number | null = null;
-    if ('geolocation' in navigator) {
-      const handlePosition = (pos: GeolocationPosition) => {
-        const current = useActivityStore.getState().machine;
-        if (current.phase !== 'recording') return;
+    let switchedToFallbackWatch = false;
 
-        const lat = pos.coords.latitude;
-        const lng = pos.coords.longitude;
-        const accuracyM = Math.max(1, Math.round(pos.coords.accuracy || 10));
-        saveLocation([lng, lat]);
+    const handlePosition = (pos: GeolocationPosition) => {
+      if (disposed) return;
+      const current = useActivityStore.getState().machine;
+      if (current.phase !== 'recording' || !current.activityId) return;
 
-        const prev = current.points[current.points.length - 1];
-        if (prev) {
-          // Reject coarse network jumps once a GPS fix already exists
-          if (accuracyM > 90 && (prev.accuracyM ?? 20) <= 50) {
-            return;
-          }
-          const deltaM = haversineMeters(prev.lat, prev.lng, lat, lng);
-          const speed = pos.coords.speed;
-          // Ignore micro GPS drift while stationary, but capture real walking/zig-zag movement (>= 2.5m)
-          const minMoveM = Math.max(2.5, Math.min(8, accuracyM * 0.25));
-          if (deltaM < minMoveM && (speed === null || speed < 0.4)) {
-            return;
-          }
-
-          const prevTs = Date.parse(prev.recordedAt);
-          const rawTs = pos.timestamp || Date.now();
-          const monotonicTs = Math.max(rawTs, Number.isFinite(prevTs) ? prevTs + 1 : rawTs);
-
-          const pt: GpsPointInput = {
-            seq: prev.seq + 1,
-            recordedAt: new Date(monotonicTs).toISOString(),
-            lat,
-            lng,
-            accuracyM,
-            ...(speed !== null && speed >= 0 ? { speedMps: speed } : {}),
-            ...(pos.coords.altitude !== null ? { altitudeM: pos.coords.altitude } : {}),
-          };
-          dispatch({ type: 'ADD_POINT', point: pt, distanceDeltaM: deltaM });
-          realtime.emitLocationUpdate({
-            activityId: current.activityId!,
-            lat: pt.lat,
-            lng: pt.lng,
-            distanceM: current.distanceM + deltaM,
-          });
-        } else {
-          const pt: GpsPointInput = {
-            seq: 0,
-            recordedAt: new Date(pos.timestamp || Date.now()).toISOString(),
-            lat,
-            lng,
-            accuracyM,
-            ...(pos.coords.speed !== null && pos.coords.speed >= 0
-              ? { speedMps: pos.coords.speed }
-              : {}),
-            ...(pos.coords.altitude !== null ? { altitudeM: pos.coords.altitude } : {}),
-          };
-          dispatch({ type: 'ADD_POINT', point: pt, distanceDeltaM: 0 });
-          realtime.emitLocationUpdate({
-            activityId: current.activityId!,
-            lat: pt.lat,
-            lng: pt.lng,
-            distanceM: current.distanceM,
-          });
-        }
-      };
-
-      // Request an immediate fix so map & starting point appear right away
-      navigator.geolocation.getCurrentPosition(handlePosition, () => {}, {
-        enableHighAccuracy: true,
-        maximumAge: 5000,
-        timeout: 10_000,
+      const prev = current.points[current.points.length - 1];
+      const prevTs = prev ? Date.parse(prev.recordedAt) : undefined;
+      const pt = sanitizeGpsPoint({
+        seq: prev ? prev.seq + 1 : 0,
+        lat: pos.coords.latitude,
+        lng: pos.coords.longitude,
+        accuracy: pos.coords.accuracy,
+        speed: pos.coords.speed,
+        altitude: pos.coords.altitude,
+        timestampMs: pos.timestamp,
+        minTimestampMs: Number.isFinite(prevTs) ? prevTs : undefined,
       });
+      if (!pt) return;
 
+      saveLocation([pt.lng, pt.lat]);
+      setGpsErrorMsg(null);
+      setGpsStatus(pt.accuracyM <= 35 ? 'ok' : 'weak');
+
+      if (prev) {
+        const movement = evaluateGpsMovement(prev, pt, current.activityType);
+        if (!movement.accepted) return;
+
+        dispatch({ type: 'ADD_POINT', point: pt, distanceDeltaM: movement.deltaM });
+        emitLocationRef.current({
+          activityId: current.activityId,
+          lat: pt.lat,
+          lng: pt.lng,
+          distanceM: current.distanceM + movement.deltaM,
+        });
+      } else {
+        dispatch({ type: 'ADD_POINT', point: pt, distanceDeltaM: 0 });
+        emitLocationRef.current({
+          activityId: current.activityId,
+          lat: pt.lat,
+          lng: pt.lng,
+          distanceM: current.distanceM,
+        });
+      }
+    };
+
+    const startWatcher = (highAccuracy: boolean) => {
+      if (!('geolocation' in navigator) || disposed) return;
+      if (watchId !== null) {
+        navigator.geolocation.clearWatch(watchId);
+      }
       watchId = navigator.geolocation.watchPosition(
         handlePosition,
-        () => {},
-        { enableHighAccuracy: true, maximumAge: 1000, timeout: 10_000 },
+        (err) => {
+          if (disposed) return;
+          const info = classifyGeolocationError(err);
+          if (info.kind === 'denied') {
+            setGpsStatus('denied');
+            setGpsErrorMsg(info.message);
+            return;
+          }
+          // Fall back to balanced accuracy if high-accuracy GPS fails or times out
+          if (highAccuracy && !switchedToFallbackWatch) {
+            switchedToFallbackWatch = true;
+            startWatcher(false);
+          } else {
+            setGpsStatus('error');
+            setGpsErrorMsg(info.message);
+          }
+        },
+        {
+          enableHighAccuracy: highAccuracy,
+          maximumAge: highAccuracy ? 1000 : 5000,
+          timeout: 15_000,
+        },
       );
+    };
+
+    if ('geolocation' in navigator) {
+      if (useActivityStore.getState().machine.points.length === 0) {
+        void getCurrentPositionWithFallback(8000)
+          .then(handlePosition)
+          .catch((err) => {
+            if (disposed) return;
+            const info = classifyGeolocationError((err ?? {}) as { code?: number; message?: string });
+            setGpsStatus(info.kind === 'denied' ? 'denied' : 'error');
+            setGpsErrorMsg(info.message);
+          });
+      }
+      startWatcher(true);
+    } else {
+      setGpsStatus('error');
+      setGpsErrorMsg('Geolocation is not supported in this browser.');
     }
 
-    const batchTimer = setInterval(() => {
-      const current = useActivityStore.getState().machine;
-      const unsent = current.points.filter((p) => p.seq > current.lastUploadedSeq);
-      if (unsent.length === 0 || !current.activityId || !navigator.onLine) return;
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible' && watchId === null && 'geolocation' in navigator) {
+        startWatcher(true);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
 
+    const flushBatch = () => {
+      if (uploadInFlightRef.current || !navigator.onLine) return;
+      const current = useActivityStore.getState().machine;
+      const targetId = current.activityId;
+      if (!targetId || targetId === current.clientActivityId) return;
+      const unsent = current.points
+        .filter((p) => p.seq > current.lastUploadedSeq)
+        .slice(0, 250);
+      if (unsent.length === 0) return;
+
+      uploadInFlightRef.current = true;
       void apiClient
-        .appendActivityPoints(current.activityId, { points: unsent })
+        .appendActivityPoints(targetId, { points: unsent })
         .then((res) => {
           dispatch({
             type: 'MARK_UPLOADED',
@@ -232,16 +301,23 @@ export function ActiveActivityPage() {
             serverDistanceM: res.distanceM,
           });
         })
-        .catch(() => {});
-    }, 4000);
+        .catch(() => {})
+        .finally(() => {
+          uploadInFlightRef.current = false;
+        });
+    };
+
+    const batchTimer = setInterval(flushBatch, 4000);
 
     return () => {
+      disposed = true;
+      document.removeEventListener('visibilitychange', onVisibility);
       if (watchId !== null && 'geolocation' in navigator) {
         navigator.geolocation.clearWatch(watchId);
       }
       clearInterval(batchTimer);
     };
-  }, [dispatch, machine.phase, machine.activityId, realtime]);
+  }, [dispatch, machine.phase, machine.activityId, gpsRetryToken]);
 
   const handlePauseResume = async () => {
     if (!machine.activityId) return;
@@ -335,11 +411,32 @@ export function ActiveActivityPage() {
     }
 
     try {
+      let targetActivityId = latestState.activityId!;
+      // If activity started while temporarily offline, create it on the server first before finishing
+      if (targetActivityId === latestState.clientActivityId) {
+        const created = await apiClient.startActivity({
+          clientActivityId: latestState.clientActivityId!,
+          type: latestState.activityType,
+          startedAt: latestState.startedAt ?? new Date(nowMs).toISOString(),
+        });
+        targetActivityId = created.id;
+      }
+
       const unsent = pointsToSend.filter((p) => p.seq > latestState.lastUploadedSeq);
-      const res = await apiClient.finishActivity(latestState.activityId!, {
+      // Upload large point logs in chunks so /finish stays well below payload caps
+      let cursor = 0;
+      while (unsent.length - cursor > 250) {
+        const chunk = unsent.slice(cursor, cursor + 250);
+        await apiClient.appendActivityPoints(targetActivityId, { points: chunk });
+        cursor += chunk.length;
+      }
+      const trailing = unsent.slice(cursor);
+
+      const safeDurationS = Math.min(86_400 * 7, Math.max(0, Math.round(finalDurationS || 0)));
+      const res = await apiClient.finishActivity(targetActivityId, {
         endedAt: new Date(nowMs).toISOString(),
-        durationS: finalDurationS,
-        ...(unsent.length > 0 ? { points: unsent } : {}),
+        durationS: safeDurationS,
+        ...(trailing.length > 0 ? { points: trailing } : {}),
       });
       dispatch({ type: 'FINISH_SUCCESS', result: res });
       navigate(`/activity/result/${res.id}`, { replace: true, state: { activity: res } });
@@ -405,8 +502,20 @@ export function ActiveActivityPage() {
 
         <div className="flex items-center gap-2">
           <StatusIndicator
-            status={machine.gpsAccuracyM && machine.gpsAccuracyM <= 25 ? 'gps_good' : 'gps_weak'}
-            label={machine.gpsAccuracyM ? `±${machine.gpsAccuracyM}m` : 'GPS'}
+            status={
+              gpsStatus === 'denied' || gpsStatus === 'error'
+                ? 'gps_weak'
+                : machine.gpsAccuracyM && machine.gpsAccuracyM <= 25
+                  ? 'gps_good'
+                  : 'gps_weak'
+            }
+            label={
+              gpsStatus === 'denied'
+                ? 'GPS Blocked'
+                : machine.gpsAccuracyM
+                  ? `±${machine.gpsAccuracyM}m`
+                  : 'GPS'
+            }
           />
           <Button
             variant="capture"
@@ -452,14 +561,38 @@ export function ActiveActivityPage() {
       {/* Outdoor-Safe Glanceable Telemetry (§17 & §42) */}
       <div className="rounded-2xl border border-border-strong bg-bg-surface p-5 shadow-floating">
         <div className="grid grid-cols-3 gap-4 text-center sm:text-left">
-          <ActivityMetric
-            label="Distance"
-            value={formatDistance(machine.distanceM, units)}
-            highlight
-          />
+          <div>
+            <ActivityMetric
+              label="Distance"
+              value={formatDistance(machine.distanceM, units)}
+              highlight
+            />
+            {units === 'metric' && machine.distanceM >= 1000 && (
+              <p className="mt-0.5 font-mono text-[11px] text-text-muted">
+                {Math.round(machine.distanceM).toLocaleString()} m
+              </p>
+            )}
+          </div>
           <ActivityMetric label="Time" value={formatDuration(machine.durationS)} />
           <ActivityMetric label="Pace" value={formatPace(pace, units)} />
         </div>
+
+        {gpsErrorMsg && (
+          <div
+            role="alert"
+            className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/40 bg-amber-950/30 p-3 text-xs text-amber-200"
+          >
+            <span>{gpsErrorMsg}</span>
+            <Button
+              size="sm"
+              variant="secondary"
+              leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
+              onClick={() => setGpsRetryToken((n) => n + 1)}
+            >
+              Retry GPS
+            </Button>
+          </div>
+        )}
 
         {machine.error && (
           <div

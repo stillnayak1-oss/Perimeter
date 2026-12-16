@@ -27,7 +27,7 @@ import {
   TerritoryMiniMap,
 } from '@/design-system';
 import { formatArea } from '@/lib/formatters';
-import { bboxAround, getSavedLocation, saveLocation } from '@/lib/geo';
+import { bboxAround, getCurrentPositionWithFallback, getSavedLocation, saveLocation } from '@/lib/geo';
 import { useActivityStore } from '@/features/activity/activityStore';
 import { useAuthStore } from '@/features/auth/authStore';
 import { MapLegend } from '@/map/MapLegend';
@@ -124,11 +124,9 @@ export function MapPage() {
       setBbox((prev) => prev ?? bboxAround(76.382, 27.988));
     };
 
-    navigator.geolocation.getCurrentPosition(
-      (pos) => applyCoords([pos.coords.longitude, pos.coords.latitude]),
-      onError,
-      { enableHighAccuracy: true, timeout: 12000, maximumAge: 30_000 },
-    );
+    void getCurrentPositionWithFallback(10_000)
+      .then((pos) => applyCoords([pos.coords.longitude, pos.coords.latitude]))
+      .catch(onError);
 
     const watchId = navigator.geolocation.watchPosition(
       (pos) => applyCoords([pos.coords.longitude, pos.coords.latitude]),
@@ -272,18 +270,16 @@ export function MapPage() {
               }
               if ('geolocation' in navigator) {
                 setLocationStatus('locating');
-                navigator.geolocation.getCurrentPosition(
-                  (pos) => {
+                void getCurrentPositionWithFallback(10_000)
+                  .then((pos) => {
                     const coords: [number, number] = [pos.coords.longitude, pos.coords.latitude];
                     saveLocation(coords);
                     setUserLocation(coords);
                     setLocationStatus('ready');
                     setBbox(bboxAround(coords[0], coords[1]));
                     mapRef.current?.flyTo({ center: coords, zoom: 14.5 });
-                  },
-                  () => setLocationStatus('denied'),
-                  { enableHighAccuracy: true, timeout: 12000 },
-                );
+                  })
+                  .catch(() => setLocationStatus('denied'));
               }
             }}
           />

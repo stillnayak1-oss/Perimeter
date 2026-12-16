@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { formatDistance } from '@/lib/formatters';
+import { evaluateGpsMovement, sanitizeGpsPoint } from '@/lib/geo';
 import { activityReducer, initialActivityState } from './activityMachine';
 
 describe('activityReducer state machine', () => {
@@ -96,5 +98,56 @@ describe('activityReducer state machine', () => {
     state = activityReducer(state, { type: 'RESUME', nowMs: t0 + 45_000 });
     state = activityReducer(state, { type: 'TICK_SECOND', nowMs: t0 + 55_000 });
     expect(state.durationS).toBe(25);
+  });
+
+  it('sanitizes NaN/null GPS hardware readings and tracks walk/run/ride distances in meters', () => {
+    expect(formatDistance(0)).toBe('0 m');
+    expect(formatDistance(42.4)).toBe('42 m');
+    expect(formatDistance(1250)).toBe('1.25 km');
+
+    const p0 = sanitizeGpsPoint({
+      seq: 0,
+      lat: 27.988,
+      lng: 76.382,
+      accuracy: 8000,
+      speed: Number.NaN,
+      altitude: Number.NaN,
+      timestampMs: 1_700_000_000_000,
+    })!;
+    expect(p0.accuracyM).toBe(5000);
+    expect(p0.speedMps).toBeUndefined();
+    expect(p0.altitudeM).toBeUndefined();
+
+    // Small 2.2m walking step with 8m GPS accuracy should be accepted
+    const base = sanitizeGpsPoint({
+      seq: 0,
+      lat: 27.988,
+      lng: 76.382,
+      accuracy: 8,
+      timestampMs: 1_700_000_000_000,
+    })!;
+    const walkStep = sanitizeGpsPoint({
+      seq: 1,
+      lat: 27.98802, // ~2.22m north
+      lng: 76.382,
+      accuracy: 8,
+      timestampMs: 1_700_000_002_000,
+      minTimestampMs: 1_700_000_000_000,
+    })!;
+    const walkEval = evaluateGpsMovement(base, walkStep, 'walk');
+    expect(walkEval.accepted).toBe(true);
+    expect(walkEval.deltaM).toBeGreaterThan(2);
+
+    // 100m teleport jump in 2s should be rejected for walk but normal 30m in 2s accepted for ride
+    const rideStep = sanitizeGpsPoint({
+      seq: 1,
+      lat: 27.98827, // ~30m north -> 15 m/s
+      lng: 76.382,
+      accuracy: 8,
+      timestampMs: 1_700_000_002_000,
+      minTimestampMs: 1_700_000_000_000,
+    })!;
+    expect(evaluateGpsMovement(base, rideStep, 'walk').accepted).toBe(false);
+    expect(evaluateGpsMovement(base, rideStep, 'ride').accepted).toBe(true);
   });
 });

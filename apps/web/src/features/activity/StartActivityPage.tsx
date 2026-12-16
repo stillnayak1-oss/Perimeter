@@ -7,13 +7,20 @@ import {
   Footprints,
   PersonStanding,
   Play,
+  RefreshCw,
   SlidersHorizontal,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { apiClient, USE_MOCKS } from '@/api/client';
 import { ActivityMetric, Button, StatusIndicator } from '@/design-system';
-import { getSavedLocation, saveLocation } from '@/lib/geo';
+import {
+  checkLocationPermission,
+  classifyGeolocationError,
+  getCurrentPositionWithFallback,
+  getSavedLocation,
+  saveLocation,
+} from '@/lib/geo';
 import { useActivityStore } from './activityStore';
 
 const MODES: Array<{
@@ -47,9 +54,64 @@ export function StartActivityPage() {
   const { machine, dispatch } = useActivityStore();
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [gpsStatus, setGpsStatus] = useState<'acquiring' | 'ready' | 'denied' | 'error'>(
+    USE_MOCKS ? 'ready' : 'acquiring',
+  );
+  const [gpsErrorMsg, setGpsErrorMsg] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [autoPause, setAutoPause] = useState(true);
   const [audioCues, setAudioCues] = useState(true);
+
+  const acquireGps = useCallback(async () => {
+    if (USE_MOCKS) {
+      dispatch({ type: 'GPS_LOCKED', accuracyM: 8 });
+      setGpsStatus('ready');
+      setGpsErrorMsg(null);
+      return;
+    }
+    if (typeof navigator === 'undefined' || !('geolocation' in navigator)) {
+      setGpsStatus('error');
+      setGpsErrorMsg('Geolocation is not supported on this device/browser.');
+      return;
+    }
+
+    setGpsStatus('acquiring');
+    const perm = await checkLocationPermission();
+    if (perm === 'denied') {
+      const saved = getSavedLocation();
+      if (saved) {
+        dispatch({ type: 'GPS_LOCKED', accuracyM: 50, location: saved });
+      }
+      setGpsStatus('denied');
+      setGpsErrorMsg(
+        'Location permission blocked. Allow Location in your browser/site settings, then tap Retry GPS.',
+      );
+      return;
+    }
+
+    try {
+      const pos = await getCurrentPositionWithFallback(10_000);
+      const coords: [number, number] = [pos.coords.longitude, pos.coords.latitude];
+      saveLocation(coords);
+      dispatch({
+        type: 'GPS_LOCKED',
+        accuracyM: Math.max(1, Math.round(pos.coords.accuracy || 10)),
+        location: coords,
+      });
+      setGpsStatus('ready');
+      setGpsErrorMsg(null);
+    } catch (err) {
+      const info = classifyGeolocationError(
+        (err ?? {}) as { code?: number; message?: string },
+      );
+      const saved = getSavedLocation();
+      if (saved) {
+        dispatch({ type: 'GPS_LOCKED', accuracyM: 50, location: saved });
+      }
+      setGpsStatus(info.kind === 'denied' ? 'denied' : 'error');
+      setGpsErrorMsg(info.message);
+    }
+  }, [dispatch]);
 
   useEffect(() => {
     if (machine.phase === 'recording' || machine.phase === 'paused') {
@@ -57,31 +119,17 @@ export function StartActivityPage() {
       return;
     }
 
-    if (typeof navigator !== 'undefined' && 'geolocation' in navigator) {
-      navigator.geolocation.getCurrentPosition(
-        (pos) => {
-          const coords: [number, number] = [pos.coords.longitude, pos.coords.latitude];
-          saveLocation(coords);
-          dispatch({
-            type: 'GPS_LOCKED',
-            accuracyM: Math.round(pos.coords.accuracy),
-            location: coords,
-          });
-        },
-        () => {
-          const saved = getSavedLocation();
-          dispatch({
-            type: 'GPS_LOCKED',
-            accuracyM: 25,
-            ...(saved ? { location: saved } : {}),
-          });
-        },
-        { enableHighAccuracy: true, timeout: 10000, maximumAge: 15_000 },
-      );
-    } else {
-      dispatch({ type: 'GPS_LOCKED', accuracyM: 25 });
-    }
-  }, [dispatch, machine.phase, navigate]);
+    void acquireGps();
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') {
+        void acquireGps();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [acquireGps, machine.phase, navigate]);
 
   const handleStart = async () => {
     setStarting(true);
@@ -130,15 +178,42 @@ export function StartActivityPage() {
           <h1 className="text-h1 mt-1">Start Activity</h1>
         </div>
         <StatusIndicator
-          status={machine.gpsAccuracyM && machine.gpsAccuracyM <= 25 ? 'gps_good' : 'gps_weak'}
-          label={
-            machine.gpsAccuracyM
-              ? `GPS Ready ✓ (±${machine.gpsAccuracyM}m)`
-              : 'Acquiring GPS...'
+          status={
+            gpsStatus === 'denied' || gpsStatus === 'error'
+              ? 'gps_weak'
+              : machine.gpsAccuracyM && machine.gpsAccuracyM <= 25
+                ? 'gps_good'
+                : 'gps_weak'
           }
-          pulse={machine.phase === 'gps_ready'}
+          label={
+            gpsStatus === 'denied'
+              ? 'GPS Blocked'
+              : gpsStatus === 'error'
+                ? 'GPS Unavailable'
+                : gpsStatus === 'ready' && machine.gpsAccuracyM
+                  ? `GPS Ready ✓ (±${machine.gpsAccuracyM}m)`
+                  : 'Acquiring GPS...'
+          }
+          pulse={gpsStatus === 'acquiring'}
         />
       </div>
+
+      {gpsErrorMsg && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/40 bg-amber-950/30 p-3.5 text-xs text-amber-200"
+        >
+          <span>{gpsErrorMsg}</span>
+          <Button
+            size="sm"
+            variant="secondary"
+            leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
+            onClick={() => void acquireGps()}
+          >
+            Retry GPS
+          </Button>
+        </div>
+      )}
 
       {/* Mode Selection Cards (§15) */}
       <div className="grid gap-3 sm:grid-cols-3" role="radiogroup" aria-label="Activity mode">
@@ -200,12 +275,18 @@ export function StartActivityPage() {
             <h2 className="mt-0.5 text-lg font-bold">{selectedLabel}</h2>
           </div>
           <span className="font-mono text-xs font-semibold text-territory-player">
-            {machine.phase === 'gps_ready' ? 'GPS Ready ✓' : 'Connecting...'}
+            {gpsStatus === 'ready'
+              ? 'GPS Ready ✓'
+              : gpsStatus === 'denied'
+                ? 'Permission Needed'
+                : gpsStatus === 'error'
+                  ? 'GPS Weak'
+                  : 'Connecting...'}
           </span>
         </div>
 
         <div className="mt-4 grid grid-cols-2 gap-4">
-          <ActivityMetric label="Distance" value="0.0" unit="km" />
+          <ActivityMetric label="Distance" value="0" unit="m" />
           <ActivityMetric label="Estimated Territory" value="—" />
         </div>
 
