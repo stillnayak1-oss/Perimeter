@@ -26,6 +26,8 @@ const EnvSchema = z.object({
 
   GOOGLE_CLIENT_ID: z.string().optional().default(''),
   APPLE_CLIENT_ID: z.string().optional().default(''),
+  NEON_AUTH_BASE_URL: z.string().optional().default(''),
+  NEON_AUTH_JWKS_URL: z.string().optional().default(''),
 
   S3_ENDPOINT: z.string().default('http://localhost:9000'),
   S3_PUBLIC_ENDPOINT: z.string().default('http://localhost:9000'),

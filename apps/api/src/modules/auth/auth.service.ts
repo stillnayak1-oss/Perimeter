@@ -364,8 +364,90 @@ export class AuthService {
       });
     }
 
+    return this.upsertOAuthSession({
+      provider,
+      providerUserId: sub,
+      email,
+      name,
+      usernameHint: input.username,
+      avatarUrl: null,
+      deviceId: input.deviceId,
+      meta,
+    });
+  }
+
+  async oauthNeonLogin(
+    input: { token: string; deviceId?: string },
+    meta: { userAgent?: string; ip?: string },
+  ): Promise<AuthTokensResponse> {
+    if (!this.env.NEON_AUTH_JWKS_URL || !this.env.NEON_AUTH_BASE_URL) {
+      throw new AppError({
+        status: 501,
+        code: ErrorCodes.FORBIDDEN,
+        title: 'Neon Auth Not Configured',
+        detail: 'Neon Auth is not configured on this server.',
+      });
+    }
+
+    let sub: string;
+    let email: string;
+    let name: string;
+    let avatarUrl: string | null = null;
+
+    try {
+      const JWKS = createRemoteJWKSet(new URL(this.env.NEON_AUTH_JWKS_URL));
+      const baseOrigin = new URL(this.env.NEON_AUTH_BASE_URL).origin;
+      const { payload } = await jwtVerify(input.token, JWKS, {
+        issuer: [baseOrigin, this.env.NEON_AUTH_BASE_URL],
+      });
+      if (!payload.sub || typeof payload.email !== 'string') {
+        throw new Error('Missing Neon Auth email or subject');
+      }
+      sub = payload.sub;
+      email = payload.email;
+      name =
+        typeof payload.name === 'string' && payload.name.trim()
+          ? payload.name.trim()
+          : (email.split('@')[0] ?? 'Runner');
+      if (typeof payload.image === 'string') avatarUrl = payload.image;
+      else if (typeof payload.picture === 'string') avatarUrl = payload.picture;
+    } catch {
+      throw new AppError({
+        status: 401,
+        code: ErrorCodes.INVALID_CREDENTIALS,
+        title: 'Google Verification Failed',
+        detail: 'Could not verify Neon Auth Google session token.',
+      });
+    }
+
+    return this.upsertOAuthSession({
+      provider: 'neon_google',
+      providerUserId: sub,
+      email,
+      name,
+      avatarUrl,
+      deviceId: input.deviceId,
+      meta,
+    });
+  }
+
+  private async upsertOAuthSession(params: {
+    provider: string;
+    providerUserId: string;
+    email: string;
+    name: string;
+    usernameHint?: string;
+    avatarUrl: string | null;
+    deviceId?: string;
+    meta: { userAgent?: string; ip?: string };
+  }): Promise<AuthTokensResponse> {
     const existingOauth = await this.prisma.oAuthAccount.findUnique({
-      where: { provider_providerUserId: { provider, providerUserId: sub } },
+      where: {
+        provider_providerUserId: {
+          provider: params.provider,
+          providerUserId: params.providerUserId,
+        },
+      },
       include: { user: true },
     });
 
@@ -373,25 +455,31 @@ export class AuthService {
     if (existingOauth) {
       user = existingOauth.user;
     } else {
-      const existingByEmail = await this.prisma.user.findUnique({ where: { email } });
+      const existingByEmail = await this.prisma.user.findUnique({ where: { email: params.email } });
       if (existingByEmail) {
         await this.prisma.oAuthAccount.create({
-          data: { userId: existingByEmail.id, provider, providerUserId: sub },
+          data: {
+            userId: existingByEmail.id,
+            provider: params.provider,
+            providerUserId: params.providerUserId,
+          },
         });
         user = existingByEmail;
       } else {
-        const baseUsername = (input.username ?? email.split('@')[0] ?? 'runner')
+        const baseUsername = (params.usernameHint ?? params.email.split('@')[0] ?? 'runner')
           .replace(/[^a-zA-Z0-9_]/g, '_')
           .slice(0, 24);
-        const uniqueUsername = `${baseUsername}_${randomBytes(2).toString('hex')}`;
+        const uniqueUsername = `${baseUsername || 'runner'}_${randomBytes(2).toString('hex')}`;
         user = await this.prisma.user.create({
           data: {
-            email,
+            email: params.email,
             username: uniqueUsername,
-            displayName: name,
+            displayName: params.name,
+            avatarUrl: params.avatarUrl,
+            lastActiveAt: new Date(),
             settings: { create: {} },
             oauthAccounts: {
-              create: { provider, providerUserId: sub },
+              create: { provider: params.provider, providerUserId: params.providerUserId },
             },
           },
         });
@@ -400,15 +488,15 @@ export class AuthService {
 
     await this.audit.record({
       actorId: user.id,
-      action: `auth.oauth.${provider}`,
+      action: `auth.oauth.${params.provider}`,
       entity: 'user',
       entityId: user.id,
     });
 
     return this.issueSessionTokens(user, {
-      deviceId: input.deviceId,
-      userAgent: meta.userAgent,
-      ip: meta.ip,
+      deviceId: params.deviceId,
+      userAgent: params.meta.userAgent,
+      ip: params.meta.ip,
     });
   }
 

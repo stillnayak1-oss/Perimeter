@@ -1,6 +1,7 @@
 import {
   ForgotPasswordRequestSchema,
   LoginRequestSchema,
+  NeonAuthLoginRequestSchema,
   OAuthLoginRequestSchema,
   RefreshRequestSchema,
   RegisterRequestSchema,
@@ -99,6 +100,22 @@ export function registerAuthRoutes(app: FastifyInstance, authService: AuthServic
     async (request) => {
       const body = OAuthLoginRequestSchema.parse(request.body);
       const tokens = await authService.oauthLogin('apple', body, {
+        userAgent: request.headers['user-agent'],
+        ip: request.ip,
+      });
+      return { data: tokens };
+    },
+  );
+
+  app.post(
+    '/v1/auth/oauth/neon',
+    {
+      ...authRateLimit,
+      schema: { tags: ['Auth'], summary: 'Exchange Neon Auth JWT (Google OAuth) for Perimeter session' },
+    },
+    async (request) => {
+      const body = NeonAuthLoginRequestSchema.parse(request.body);
+      const tokens = await authService.oauthNeonLogin(body, {
         userAgent: request.headers['user-agent'],
         ip: request.ip,
       });

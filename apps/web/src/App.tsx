@@ -29,6 +29,9 @@ const RegisterPage = lazy(() =>
 const ResetPasswordPage = lazy(() =>
   import('./features/auth/ResetPasswordPage').then((m) => ({ default: m.ResetPasswordPage })),
 );
+const AuthCallbackPage = lazy(() =>
+  import('./features/auth/AuthCallbackPage').then((m) => ({ default: m.AuthCallbackPage })),
+);
 const HomePage = lazy(() =>
   import('./features/home/HomePage').then((m) => ({ default: m.HomePage })),
 );
@@ -219,6 +222,7 @@ export function App() {
                 </PublicOnly>
               }
             />
+            <Route path="/auth/callback" element={<AuthCallbackPage />} />
 
             <Route
               element={

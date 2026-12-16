@@ -46,6 +46,10 @@ services:
         sync: false
       - key: APPLE_CLIENT_ID
         sync: false
+      - key: NEON_AUTH_BASE_URL
+        value: https://ep-solitary-brook-bi2rra7u.neonauth.c-5.ap-southeast-1.aws.neon.tech/neondb/auth
+      - key: NEON_AUTH_JWKS_URL
+        value: https://ep-solitary-brook-bi2rra7u.neonauth.c-5.ap-southeast-1.aws.neon.tech/neondb/auth/.well-known/jwks.json
       - key: MAILER_PROVIDER
         value: console # Set to resend or ses in production
       - key: MAILER_FROM

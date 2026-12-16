@@ -133,6 +133,19 @@
         }
       }
     },
+    "/auth/oauth/neon": {
+      "post": {
+        "summary": "Exchange Neon Auth JWT (Google OAuth) for Perimeter session",
+        "tags": [
+          "Auth"
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
     "/auth/forgot-password": {
       "post": {
         "summary": "Request password reset link/code",

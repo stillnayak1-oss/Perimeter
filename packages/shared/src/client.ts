@@ -19,6 +19,7 @@ import type {
   MapTerritoriesQuery,
   NearbyPlayerDto,
   NearbyPlayersQuery,
+  NeonAuthLoginRequest,
   NotificationDto,
   OAuthLoginRequest,
   PublicUserSummary,
@@ -193,6 +194,13 @@ export class PerimeterApiClient {
 
   oauthApple(payload: OAuthLoginRequest) {
     return this.request<AuthTokensResponse>('/v1/auth/oauth/apple', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  oauthNeon(payload: NeonAuthLoginRequest) {
+    return this.request<AuthTokensResponse>('/v1/auth/oauth/neon', {
       method: 'POST',
       body: JSON.stringify(payload),
     });

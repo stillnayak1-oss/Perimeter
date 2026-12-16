@@ -9,6 +9,7 @@ import { queryKeys } from '@/api/queryKeys';
 import { Button, Modal } from '@/design-system';
 import { MOCK_ATUL_USER, MOCK_CONFIG } from '@/mocks/mockWorld';
 import { useAuthStore } from './authStore';
+import { startNeonGoogleSignIn } from './neonAuth';
 import { requestAppleIdToken, requestGoogleIdToken } from './oauthClient';
 
 export function LoginPage() {
@@ -53,6 +54,24 @@ export function LoginPage() {
       return;
     }
 
+    if (provider === 'google') {
+      const neonAuthUrl =
+        import.meta.env.VITE_NEON_AUTH_URL || configQuery.data?.oauth?.neonAuthUrl;
+      if (neonAuthUrl) {
+        setOauthLoading('google');
+        try {
+          await startNeonGoogleSignIn(neonAuthUrl);
+          return;
+        } catch (err) {
+          setServerError(
+            err instanceof Error ? err.message : 'Unable to launch Google sign-in.',
+          );
+          setOauthLoading(null);
+          return;
+        }
+      }
+    }
+
     const clientId =
       provider === 'google'
         ? configQuery.data?.oauth?.googleClientId || import.meta.env.VITE_GOOGLE_CLIENT_ID
@@ -84,7 +103,7 @@ export function LoginPage() {
       navigate('/home', { replace: true });
     } catch (err) {
       if (err instanceof ApiError) {
-        setServerError(err.friendlyMessage || err.detail);
+        setServerError(err.detail || err.friendlyMessage);
       } else if (err instanceof Error) {
         setServerError(err.message);
       } else {
@@ -112,7 +131,7 @@ export function LoginPage() {
       setForgotSent(true);
     } catch (err) {
       if (err instanceof ApiError) {
-        setForgotError(err.friendlyMessage || err.detail);
+        setForgotError(err.detail || err.friendlyMessage);
       } else {
         setForgotError('Unable to send reset request. Please check your connection.');
       }
@@ -138,7 +157,7 @@ export function LoginPage() {
       navigate('/home', { replace: true });
     } catch (err) {
       if (err instanceof ApiError) {
-        setServerError(err.friendlyMessage);
+        setServerError(err.detail || err.friendlyMessage);
       } else {
         setServerError('Unable to reach server. Please check your connection.');
       }
@@ -146,7 +165,10 @@ export function LoginPage() {
   };
 
   const showGoogle =
-    Boolean(configQuery.data?.features.googleOAuth) || Boolean(import.meta.env.VITE_GOOGLE_CLIENT_ID);
+    Boolean(configQuery.data?.features.googleOAuth) ||
+    Boolean(configQuery.data?.features.neonAuth) ||
+    Boolean(import.meta.env.VITE_NEON_AUTH_URL) ||
+    Boolean(import.meta.env.VITE_GOOGLE_CLIENT_ID);
   const showApple =
     Boolean(configQuery.data?.features.appleOAuth) || Boolean(import.meta.env.VITE_APPLE_CLIENT_ID);
 
@@ -170,7 +192,43 @@ export function LoginPage() {
           </div>
         )}
 
-        <form onSubmit={handleSubmit(onSubmit)} className="mt-6 space-y-4" noValidate>
+        {showGoogle && (
+          <div className="mt-6 space-y-3">
+            <Button
+              type="button"
+              variant="secondary"
+              size="lg"
+              className="w-full"
+              loading={oauthLoading === 'google'}
+              disabled={oauthLoading !== null}
+              onClick={() => void handleOAuth('google')}
+            >
+              Continue with Google
+            </Button>
+            {showApple && (
+              <Button
+                type="button"
+                variant="secondary"
+                size="lg"
+                className="w-full"
+                loading={oauthLoading === 'apple'}
+                disabled={oauthLoading !== null}
+                onClick={() => void handleOAuth('apple')}
+              >
+                Continue with Apple
+              </Button>
+            )}
+            <div className="relative flex items-center py-1">
+              <div className="flex-grow border-t border-border-subtle" />
+              <span className="mx-3 text-[11px] uppercase tracking-wider text-text-muted">
+                or with email
+              </span>
+              <div className="flex-grow border-t border-border-subtle" />
+            </div>
+          </div>
+        )}
+
+        <form onSubmit={handleSubmit(onSubmit)} className="mt-4 space-y-4" noValidate>
           <div>
             <label htmlFor="identifier" className="block text-xs font-medium text-text-secondary">
               Username or Email
@@ -223,28 +281,17 @@ export function LoginPage() {
           </Button>
         </form>
 
-        {(showGoogle || showApple) && (
-          <div className={`mt-4 grid gap-3 ${showGoogle && showApple ? 'grid-cols-2' : 'grid-cols-1'}`}>
-            {showGoogle && (
-              <Button
-                variant="secondary"
-                loading={oauthLoading === 'google'}
-                disabled={oauthLoading !== null}
-                onClick={() => void handleOAuth('google')}
-              >
-                Google
-              </Button>
-            )}
-            {showApple && (
-              <Button
-                variant="secondary"
-                loading={oauthLoading === 'apple'}
-                disabled={oauthLoading !== null}
-                onClick={() => void handleOAuth('apple')}
-              >
-                Apple
-              </Button>
-            )}
+        {!showGoogle && showApple && (
+          <div className="mt-4">
+            <Button
+              variant="secondary"
+              className="w-full"
+              loading={oauthLoading === 'apple'}
+              disabled={oauthLoading !== null}
+              onClick={() => void handleOAuth('apple')}
+            >
+              Apple
+            </Button>
           </div>
         )}
 

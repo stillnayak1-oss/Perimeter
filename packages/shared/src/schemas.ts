@@ -62,6 +62,12 @@ export const OAuthLoginRequestSchema = z.object({
 });
 export type OAuthLoginRequest = z.infer<typeof OAuthLoginRequestSchema>;
 
+export const NeonAuthLoginRequestSchema = z.object({
+  token: z.string().min(1),
+  deviceId: z.string().max(128).optional(),
+});
+export type NeonAuthLoginRequest = z.infer<typeof NeonAuthLoginRequestSchema>;
+
 export const ForgotPasswordRequestSchema = z.object({
   email: z.string().email(),
 });
@@ -241,12 +247,14 @@ export interface AppConfigResponse {
   features: {
     googleOAuth: boolean;
     appleOAuth: boolean;
+    neonAuth?: boolean;
     friendlyFire: boolean;
     pushNotifications: boolean;
   };
   oauth?: {
     googleClientId: string | null;
     appleClientId: string | null;
+    neonAuthUrl?: string | null;
   };
   territoryRules: {
     loopCloseToleranceM: number;

@@ -64,14 +64,19 @@ export class HealthService {
     return {
       version: '0.1.0',
       features: {
-        googleOAuth: Boolean(this.env.GOOGLE_CLIENT_ID),
+        googleOAuth: Boolean(
+          this.env.GOOGLE_CLIENT_ID ||
+            (this.env.NEON_AUTH_BASE_URL && this.env.NEON_AUTH_JWKS_URL),
+        ),
         appleOAuth: Boolean(this.env.APPLE_CLIENT_ID),
+        neonAuth: Boolean(this.env.NEON_AUTH_BASE_URL && this.env.NEON_AUTH_JWKS_URL),
         friendlyFire: territoryConfig.FRIENDLY_FIRE_ENABLED,
         pushNotifications: Boolean(this.env.FCM_PROJECT_ID || this.env.APNS_KEY_ID),
       },
       oauth: {
         googleClientId: this.env.GOOGLE_CLIENT_ID || null,
         appleClientId: this.env.APPLE_CLIENT_ID || null,
+        neonAuthUrl: this.env.NEON_AUTH_BASE_URL || null,
       },
       territoryRules: {
         loopCloseToleranceM: territoryConfig.LOOP_CLOSE_TOLERANCE_M,

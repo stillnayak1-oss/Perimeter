@@ -9,6 +9,7 @@ import { queryKeys } from '@/api/queryKeys';
 import { Button } from '@/design-system';
 import { MOCK_ATUL_USER, MOCK_CONFIG } from '@/mocks/mockWorld';
 import { useAuthStore } from './authStore';
+import { startNeonGoogleSignIn } from './neonAuth';
 import { requestAppleIdToken, requestGoogleIdToken } from './oauthClient';
 
 export function RegisterPage() {
@@ -44,6 +45,24 @@ export function RegisterPage() {
       return;
     }
 
+    if (provider === 'google') {
+      const neonAuthUrl =
+        import.meta.env.VITE_NEON_AUTH_URL || configQuery.data?.oauth?.neonAuthUrl;
+      if (neonAuthUrl) {
+        setOauthLoading('google');
+        try {
+          await startNeonGoogleSignIn(neonAuthUrl);
+          return;
+        } catch (err) {
+          setServerError(
+            err instanceof Error ? err.message : 'Unable to launch Google sign-up.',
+          );
+          setOauthLoading(null);
+          return;
+        }
+      }
+    }
+
     const clientId =
       provider === 'google'
         ? configQuery.data?.oauth?.googleClientId || import.meta.env.VITE_GOOGLE_CLIENT_ID
@@ -75,7 +94,7 @@ export function RegisterPage() {
       navigate('/home', { replace: true });
     } catch (err) {
       if (err instanceof ApiError) {
-        setServerError(err.friendlyMessage || err.detail);
+        setServerError(err.detail || err.friendlyMessage);
       } else if (err instanceof Error) {
         setServerError(err.message);
       } else {
@@ -110,15 +129,19 @@ export function RegisterPage() {
       navigate('/home', { replace: true });
     } catch (err) {
       if (err instanceof ApiError) {
-        setServerError(err.friendlyMessage);
+        const fieldIssue = err.errors?.[0]?.message;
+        setServerError(fieldIssue || err.detail || err.friendlyMessage);
       } else {
-        setServerError('Registration failed. Please retry.');
+        setServerError('Registration failed. Please check your connection and retry.');
       }
     }
   };
 
   const showGoogle =
-    Boolean(configQuery.data?.features.googleOAuth) || Boolean(import.meta.env.VITE_GOOGLE_CLIENT_ID);
+    Boolean(configQuery.data?.features.googleOAuth) ||
+    Boolean(configQuery.data?.features.neonAuth) ||
+    Boolean(import.meta.env.VITE_NEON_AUTH_URL) ||
+    Boolean(import.meta.env.VITE_GOOGLE_CLIENT_ID);
   const showApple =
     Boolean(configQuery.data?.features.appleOAuth) || Boolean(import.meta.env.VITE_APPLE_CLIENT_ID);
 
@@ -140,7 +163,43 @@ export function RegisterPage() {
           </div>
         )}
 
-        <form onSubmit={handleSubmit(onSubmit)} className="mt-6 space-y-4" noValidate>
+        {showGoogle && (
+          <div className="mt-6 space-y-3">
+            <Button
+              type="button"
+              variant="secondary"
+              size="lg"
+              className="w-full"
+              loading={oauthLoading === 'google'}
+              disabled={oauthLoading !== null}
+              onClick={() => void handleOAuth('google')}
+            >
+              Continue with Google
+            </Button>
+            {showApple && (
+              <Button
+                type="button"
+                variant="secondary"
+                size="lg"
+                className="w-full"
+                loading={oauthLoading === 'apple'}
+                disabled={oauthLoading !== null}
+                onClick={() => void handleOAuth('apple')}
+              >
+                Continue with Apple
+              </Button>
+            )}
+            <div className="relative flex items-center py-1">
+              <div className="flex-grow border-t border-border-subtle" />
+              <span className="mx-3 text-[11px] uppercase tracking-wider text-text-muted">
+                or register with email
+              </span>
+              <div className="flex-grow border-t border-border-subtle" />
+            </div>
+          </div>
+        )}
+
+        <form onSubmit={handleSubmit(onSubmit)} className="mt-4 space-y-4" noValidate>
           <div>
             <label htmlFor="email" className="block text-xs font-medium text-text-secondary">
               Email
@@ -163,6 +222,7 @@ export function RegisterPage() {
               id="username"
               type="text"
               autoComplete="username"
+              placeholder="letters, numbers, _"
               className="mt-1.5 min-h-[44px] w-full rounded-md border border-border-strong bg-bg-elevated px-3 text-sm text-text-primary"
               {...register('username')}
             />
@@ -207,28 +267,17 @@ export function RegisterPage() {
           </Button>
         </form>
 
-        {(showGoogle || showApple) && (
-          <div className={`mt-4 grid gap-3 ${showGoogle && showApple ? 'grid-cols-2' : 'grid-cols-1'}`}>
-            {showGoogle && (
-              <Button
-                variant="secondary"
-                loading={oauthLoading === 'google'}
-                disabled={oauthLoading !== null}
-                onClick={() => void handleOAuth('google')}
-              >
-                Google
-              </Button>
-            )}
-            {showApple && (
-              <Button
-                variant="secondary"
-                loading={oauthLoading === 'apple'}
-                disabled={oauthLoading !== null}
-                onClick={() => void handleOAuth('apple')}
-              >
-                Apple
-              </Button>
-            )}
+        {!showGoogle && showApple && (
+          <div className="mt-4">
+            <Button
+              variant="secondary"
+              className="w-full"
+              loading={oauthLoading === 'apple'}
+              disabled={oauthLoading !== null}
+              onClick={() => void handleOAuth('apple')}
+            >
+              Apple
+            </Button>
           </div>
         )}
 
