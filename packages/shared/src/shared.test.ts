@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { ApiError, ErrorCodes, RegisterRequestSchema, StartActivityRequestSchema } from './index.js';
+import {
+  ApiError,
+  ErrorCodes,
+  PerimeterApiClient,
+  RegisterRequestSchema,
+  StartActivityRequestSchema,
+} from './index.js';
 
 describe('@perimeter/shared', () => {
   it('validates registration payload', () => {
@@ -29,5 +35,28 @@ describe('@perimeter/shared', () => {
       code: ErrorCodes.GPS_SIGNAL_LOST,
     });
     expect(err.friendlyMessage).toContain('GPS signal');
+  });
+
+  it('invokes fetch without binding this to PerimeterApiClient', async () => {
+    let receivedThis: unknown = 'unset';
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async function (this: unknown) {
+      receivedThis = this;
+      return new Response(JSON.stringify({ data: { ok: true } }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    } as typeof fetch;
+
+    try {
+      const client = new PerimeterApiClient({
+        baseUrl: 'https://api.example.com',
+        getAccessToken: () => null,
+      });
+      await client.getConfig();
+      expect(receivedThis).not.toBe(client);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
   });
 });

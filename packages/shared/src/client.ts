@@ -85,7 +85,7 @@ export class PerimeterApiClient {
     this.baseUrl = options.baseUrl.replace(/\/$/, '');
     this.getAccessToken = options.getAccessToken;
     this.onRefreshToken = options.onRefreshToken;
-    this.fetchImpl = options.fetchImpl ?? fetch;
+    this.fetchImpl = options.fetchImpl ?? ((input, init) => globalThis.fetch(input, init));
   }
 
   private async request<T>(
@@ -103,7 +103,8 @@ export class PerimeterApiClient {
       headers.set('Authorization', `Bearer ${token}`);
     }
 
-    const response = await this.fetchImpl(`${this.baseUrl}${path}`, {
+    const fetchFn = this.fetchImpl;
+    const response = await fetchFn(`${this.baseUrl}${path}`, {
       ...init,
       headers,
     });
