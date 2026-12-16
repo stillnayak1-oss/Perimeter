@@ -1,5 +1,8 @@
 import { ErrorCodes } from '@perimeter/shared';
 import { createHash } from 'node:crypto';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { describe, expect, it, vi } from 'vitest';
 import { loadEnv, resetEnvCache } from '../../config/env.js';
 import { AuthService } from './auth.service.js';
@@ -141,5 +144,99 @@ describe('AuthService', () => {
         where: { userId: 'user-1', revokedAt: null },
       }),
     );
+  });
+
+  it('verifies Neon Auth EdDSA JWT via JWKS, links/creates user, and blocks deleted accounts', async () => {
+    const { publicKey, privateKey } = await generateKeyPair('EdDSA', { crv: 'Ed25519' });
+    const jwk = await exportJWK(publicKey);
+    jwk.kid = 'test-eddsa-key';
+    jwk.alg = 'EdDSA';
+    jwk.use = 'sig';
+
+    const server = createServer((_req, res) => {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ keys: [jwk] }));
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const port = (server.address() as AddressInfo).port;
+    const baseUrl = `http://127.0.0.1:${port}/neondb/auth`;
+    const jwksUrl = `${baseUrl}/.well-known/jwks.json`;
+
+    try {
+      resetEnvCache();
+      const neonEnv = loadEnv({
+        NODE_ENV: 'test',
+        NEON_AUTH_BASE_URL: baseUrl,
+        NEON_AUTH_JWKS_URL: jwksUrl,
+      });
+
+      let createdUser: any = null;
+      const mockPrisma: any = {
+        oAuthAccount: {
+          findUnique: vi.fn(async () => null),
+          create: vi.fn(async () => ({})),
+        },
+        user: {
+          findUnique: vi.fn(async () => null),
+          create: vi.fn(async ({ data }: any) => {
+            createdUser = {
+              id: '00000000-0000-4000-8000-000000000099',
+              email: data.email,
+              username: data.username,
+              displayName: data.displayName,
+              avatarUrl: data.avatarUrl,
+              level: 1,
+              xp: 0,
+              streakDays: 0,
+              deletedAt: null,
+            };
+            return createdUser;
+          }),
+          update: vi.fn(async () => createdUser),
+        },
+        session: {
+          create: vi.fn(async ({ data }: any) => ({ ...data, revokedAt: null })),
+        },
+      };
+
+      const auth = new AuthService(
+        neonEnv,
+        mockPrisma,
+        { record: vi.fn(async () => {}) } as any,
+        { send: vi.fn(async () => {}) },
+      );
+
+      const neonJwt = await new SignJWT({
+        email: 'runner@example.com',
+        name: 'Google Runner',
+        picture: 'https://example.com/avatar.png',
+      })
+        .setProtectedHeader({ alg: 'EdDSA', kid: 'test-eddsa-key' })
+        .setIssuer(baseUrl)
+        .setSubject('neon-sub-123')
+        .setIssuedAt()
+        .setExpirationTime('5m')
+        .sign(privateKey);
+
+      const res = await auth.oauthNeonLogin({ token: neonJwt }, { ip: '127.0.0.1' });
+      expect(res.accessToken).toBeTruthy();
+      expect(res.refreshToken).toBeTruthy();
+      expect(res.user.displayName).toBe('Google Runner');
+      expect(res.user.avatarUrl).toBe('https://example.com/avatar.png');
+
+      // Soft-deleted existing account must be rejected
+      mockPrisma.oAuthAccount.findUnique.mockResolvedValueOnce({
+        user: { ...createdUser, deletedAt: new Date() },
+      });
+      await expect(auth.oauthNeonLogin({ token: neonJwt }, {})).rejects.toMatchObject({
+        status: 401,
+        code: ErrorCodes.UNAUTHORIZED,
+      });
+    } finally {
+      resetEnvCache();
+      await new Promise<void>((resolve, reject) =>
+        server.close((err) => (err ? reject(err) : resolve())),
+      );
+    }
   });
 });

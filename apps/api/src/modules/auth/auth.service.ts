@@ -33,6 +33,16 @@ export function toPublicUser(user: User): PublicUserSummary {
 export class AuthService {
   private readonly accessKey: Uint8Array;
   private readonly refreshKey: Uint8Array;
+  private readonly jwksCache = new Map<string, ReturnType<typeof createRemoteJWKSet>>();
+
+  private getJwks(jwksUri: string) {
+    let jwks = this.jwksCache.get(jwksUri);
+    if (!jwks) {
+      jwks = createRemoteJWKSet(new URL(jwksUri));
+      this.jwksCache.set(jwksUri, jwks);
+    }
+    return jwks;
+  }
 
   constructor(
     private readonly env: AppEnv,
@@ -342,7 +352,7 @@ export class AuthService {
     let name: string;
 
     try {
-      const JWKS = createRemoteJWKSet(new URL(jwksUri));
+      const JWKS = this.getJwks(jwksUri);
       const { payload } = await jwtVerify(input.idToken, JWKS, {
         issuer,
         audience: clientId,
@@ -395,10 +405,11 @@ export class AuthService {
     let avatarUrl: string | null = null;
 
     try {
-      const JWKS = createRemoteJWKSet(new URL(this.env.NEON_AUTH_JWKS_URL));
-      const baseOrigin = new URL(this.env.NEON_AUTH_BASE_URL).origin;
+      const JWKS = this.getJwks(this.env.NEON_AUTH_JWKS_URL);
+      const normalizedBaseUrl = this.env.NEON_AUTH_BASE_URL.replace(/\/$/, '');
+      const baseOrigin = new URL(normalizedBaseUrl).origin;
       const { payload } = await jwtVerify(input.token, JWKS, {
-        issuer: [baseOrigin, this.env.NEON_AUTH_BASE_URL],
+        issuer: [baseOrigin, normalizedBaseUrl, `${normalizedBaseUrl}/`],
       });
       if (!payload.sub || typeof payload.email !== 'string') {
         throw new Error('Missing Neon Auth email or subject');
@@ -453,10 +464,34 @@ export class AuthService {
 
     let user: User;
     if (existingOauth) {
-      user = existingOauth.user;
+      if (existingOauth.user.deletedAt !== null) {
+        throw new AppError({
+          status: 401,
+          code: ErrorCodes.UNAUTHORIZED,
+          title: 'Account Unavailable',
+          detail: 'User account is no longer active.',
+        });
+      }
+      user = await this.prisma.user.update({
+        where: { id: existingOauth.user.id },
+        data: {
+          lastActiveAt: new Date(),
+          ...(!existingOauth.user.avatarUrl && params.avatarUrl
+            ? { avatarUrl: params.avatarUrl }
+            : {}),
+        },
+      });
     } else {
       const existingByEmail = await this.prisma.user.findUnique({ where: { email: params.email } });
       if (existingByEmail) {
+        if (existingByEmail.deletedAt !== null) {
+          throw new AppError({
+            status: 401,
+            code: ErrorCodes.UNAUTHORIZED,
+            title: 'Account Unavailable',
+            detail: 'User account is no longer active.',
+          });
+        }
         await this.prisma.oAuthAccount.create({
           data: {
             userId: existingByEmail.id,
@@ -464,7 +499,15 @@ export class AuthService {
             providerUserId: params.providerUserId,
           },
         });
-        user = existingByEmail;
+        user = await this.prisma.user.update({
+          where: { id: existingByEmail.id },
+          data: {
+            lastActiveAt: new Date(),
+            ...(!existingByEmail.avatarUrl && params.avatarUrl
+              ? { avatarUrl: params.avatarUrl }
+              : {}),
+          },
+        });
       } else {
         const baseUsername = (params.usernameHint ?? params.email.split('@')[0] ?? 'runner')
           .replace(/[^a-zA-Z0-9_]/g, '_')

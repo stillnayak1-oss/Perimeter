@@ -1,10 +1,23 @@
-import { ApiError } from '@perimeter/shared';
+import { ApiError, type AuthTokensResponse } from '@perimeter/shared';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { apiClient } from '@/api/client';
 import { Button, StatusIndicator } from '@/design-system';
 import { useAuthStore } from './authStore';
 import { completeNeonGoogleSignIn } from './neonAuth';
+
+let inFlightExchange: Promise<AuthTokensResponse> | null = null;
+
+async function exchangeNeonOAuthSession(): Promise<AuthTokensResponse> {
+  const config = await apiClient.getConfig();
+  const neonAuthUrl = import.meta.env.VITE_NEON_AUTH_URL || config.oauth?.neonAuthUrl;
+  if (!neonAuthUrl) {
+    throw new Error('Neon Auth is not configured on this server.');
+  }
+
+  const neonToken = await completeNeonGoogleSignIn(neonAuthUrl);
+  return apiClient.oauthNeon({ token: neonToken });
+}
 
 export function AuthCallbackPage() {
   const navigate = useNavigate();
@@ -16,14 +29,12 @@ export function AuthCallbackPage() {
 
     async function finishOAuth() {
       try {
-        const config = await apiClient.getConfig();
-        const neonAuthUrl = import.meta.env.VITE_NEON_AUTH_URL || config.oauth?.neonAuthUrl;
-        if (!neonAuthUrl) {
-          throw new Error('Neon Auth is not configured on this server.');
+        if (!inFlightExchange) {
+          inFlightExchange = exchangeNeonOAuthSession().finally(() => {
+            inFlightExchange = null;
+          });
         }
-
-        const neonToken = await completeNeonGoogleSignIn(neonAuthUrl);
-        const session = await apiClient.oauthNeon({ token: neonToken });
+        const session = await inFlightExchange;
 
         if (cancelled) return;
         completeOnboarding();
