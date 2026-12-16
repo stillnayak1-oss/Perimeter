@@ -17,11 +17,13 @@ import { toPublicUser } from '../auth/auth.service.js';
 import type { AchievementsService } from '../achievements/achievements.service.js';
 import type { LeaderboardService } from '../leaderboard/leaderboard.service.js';
 import type { AuditService } from '../privacy/audit.service.js';
+import type { RealtimeService } from '../realtime/realtime.service.js';
 
 export class NotificationsService {
   constructor(
     private readonly prisma: PrismaClient,
     private readonly pushProvider: PushProvider,
+    private readonly realtime?: RealtimeService,
   ) {}
 
   async list(userId: string): Promise<NotificationDto[]> {
@@ -84,6 +86,12 @@ export class NotificationsService {
       },
     });
 
+    this.realtime?.emitToUser(params.userId, 'notification:new', {
+      type: params.type,
+      title: params.title,
+      ...(params.data ?? {}),
+    });
+
     if (!prefs[params.type]) return;
     if (prefs.quietHoursEnabled) {
       const nowHhMm = new Date().toISOString().slice(11, 16);
@@ -110,6 +118,7 @@ export function registerSocialAndSafetyRoutes(
     achievementsService: AchievementsService;
     notificationsService: NotificationsService;
     auditService: AuditService;
+    realtime?: RealtimeService;
   },
   authHooks: {
     requireAuth: (req: FastifyRequest, reply: never) => Promise<void>;
@@ -221,11 +230,21 @@ export function registerSocialAndSafetyRoutes(
       });
 
       const friends = rows
-        .filter((r) => r.status === 'accepted')
+        .filter(
+          (r) =>
+            r.status === 'accepted' &&
+            r.requester.deletedAt === null &&
+            r.addressee.deletedAt === null,
+        )
         .map((r) => toPublicUser(r.requesterId === userId ? r.addressee : r.requester));
 
       const incomingRequests = rows
-        .filter((r) => r.status === 'pending' && r.addresseeId === userId)
+        .filter(
+          (r) =>
+            r.status === 'pending' &&
+            r.addresseeId === userId &&
+            r.requester.deletedAt === null,
+        )
         .map((r) => ({
           id: r.id,
           user: toPublicUser(r.requester),
@@ -233,7 +252,12 @@ export function registerSocialAndSafetyRoutes(
         }));
 
       const outgoingRequests = rows
-        .filter((r) => r.status === 'pending' && r.requesterId === userId)
+        .filter(
+          (r) =>
+            r.status === 'pending' &&
+            r.requesterId === userId &&
+            r.addressee.deletedAt === null,
+        )
         .map((r) => ({
           id: r.id,
           user: toPublicUser(r.addressee),
@@ -271,6 +295,29 @@ export function registerSocialAndSafetyRoutes(
         },
       });
       if (existing) {
+        // If the other user already sent a pending request to us, auto-accept it
+        if (existing.status === 'pending' && existing.addresseeId === userId) {
+          const accepted = await deps.prisma.friendship.update({
+            where: { id: existing.id },
+            data: { status: 'accepted' },
+          });
+          deps.realtime?.emitToUser(targetUserId, 'friends:updated', {
+            friendshipId: accepted.id,
+            status: 'accepted',
+          });
+          deps.realtime?.emitToUser(userId, 'friends:updated', {
+            friendshipId: accepted.id,
+            status: 'accepted',
+          });
+          await deps.notificationsService.dispatchNotification({
+            userId: targetUserId,
+            type: 'friend_request',
+            title: 'Friend Request Accepted',
+            body: `@${request.authUser!.username} accepted your friend request.`,
+            data: { friendshipId: accepted.id },
+          });
+          return { data: { id: accepted.id, status: accepted.status } };
+        }
         return { data: { id: existing.id, status: existing.status } };
       }
 
@@ -278,6 +325,10 @@ export function registerSocialAndSafetyRoutes(
         data: { requesterId: userId, addresseeId: targetUserId, status: 'pending' },
       });
 
+      deps.realtime?.emitToUser(targetUserId, 'friends:updated', {
+        friendshipId: created.id,
+        status: 'pending',
+      });
       await deps.notificationsService.dispatchNotification({
         userId: targetUserId,
         type: 'friend_request',
@@ -298,8 +349,9 @@ export function registerSocialAndSafetyRoutes(
     },
     async (request) => {
       const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+      const userId = request.authUser!.id;
       const row = await deps.prisma.friendship.findFirst({
-        where: { id, addresseeId: request.authUser!.id },
+        where: { id, addresseeId: userId },
       });
       if (!row) {
         throw new AppError({
@@ -313,6 +365,23 @@ export function registerSocialAndSafetyRoutes(
         where: { id },
         data: { status: 'accepted' },
       });
+
+      deps.realtime?.emitToUser(row.requesterId, 'friends:updated', {
+        friendshipId: updated.id,
+        status: 'accepted',
+      });
+      deps.realtime?.emitToUser(userId, 'friends:updated', {
+        friendshipId: updated.id,
+        status: 'accepted',
+      });
+      await deps.notificationsService.dispatchNotification({
+        userId: row.requesterId,
+        type: 'friend_request',
+        title: 'Friend Request Accepted',
+        body: `@${request.authUser!.username} accepted your friend request.`,
+        data: { friendshipId: updated.id },
+      });
+
       return { data: { id: updated.id, status: updated.status } };
     },
   );
@@ -326,9 +395,19 @@ export function registerSocialAndSafetyRoutes(
     async (request, reply) => {
       const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
       const userId = request.authUser!.id;
+      const existing = await deps.prisma.friendship.findFirst({
+        where: { id, OR: [{ requesterId: userId }, { addresseeId: userId }] },
+      });
       await deps.prisma.friendship.deleteMany({
         where: { id, OR: [{ requesterId: userId }, { addresseeId: userId }] },
       });
+      if (existing) {
+        const otherId = existing.requesterId === userId ? existing.addresseeId : existing.requesterId;
+        deps.realtime?.emitToUser(otherId, 'friends:updated', {
+          friendshipId: id,
+          status: 'removed',
+        });
+      }
       return reply.status(204).send();
     },
   );

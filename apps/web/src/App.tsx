@@ -97,8 +97,15 @@ function AuthenticatedLayout() {
   const location = useLocation();
   const { syncState, pendingCount, setOnline } = useConnectivityStore();
   const storeUser = useAuthStore((s) => s.user);
+  const accessToken = useAuthStore((s) => s.accessToken);
   const setUser = useAuthStore((s) => s.setUser);
   const viewer = storeUser ?? (USE_MOCKS ? MOCK_ATUL_USER : null);
+
+  useEffect(() => {
+    if (!accessToken) {
+      queryClient.clear();
+    }
+  }, [accessToken]);
 
   const meQuery = useQuery({
     queryKey: queryKeys.me,

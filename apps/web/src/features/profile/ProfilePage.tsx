@@ -1,6 +1,6 @@
 import { ApiError } from '@perimeter/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Award, Flag, Lock, Pencil, Settings, Shield, ShieldAlert, Upload, UserPlus } from 'lucide-react';
+import { Award, Check, Flag, Lock, Pencil, Settings, Shield, ShieldAlert, Upload, UserCheck, UserPlus } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { apiClient, USE_MOCKS } from '@/api/client';
@@ -90,9 +90,29 @@ export function ProfilePage() {
     },
   });
 
+  const friendsQuery = useQuery({
+    queryKey: queryKeys.friends,
+    enabled: !USE_MOCKS && !isOwnProfile,
+    staleTime: 0,
+    refetchOnMount: 'always',
+    queryFn: () => apiClient.listFriends(),
+  });
+
   const friendMutation = useMutation({
     mutationFn: (targetUserId: string) => apiClient.sendFriendRequest(targetUserId),
-    onSuccess: () => setFriendSent(true),
+    onSuccess: () => {
+      setFriendSent(true);
+      void queryClient.invalidateQueries({ queryKey: queryKeys.friends });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.playerProfile(targetUsername) });
+    },
+  });
+
+  const acceptFriendMutation = useMutation({
+    mutationFn: (friendshipId: string) => apiClient.acceptFriendRequest(friendshipId),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.friends });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.playerProfile(targetUsername) });
+    },
   });
 
   const blockMutation = useMutation({
@@ -241,38 +261,69 @@ export function ProfilePage() {
                 </Button>
               </Link>
             </>
-          ) : (
-            <>
-              <Button
-                variant="primary"
-                disabled={friendSent}
-                loading={friendMutation.isPending}
-                leftIcon={<UserPlus className="h-4 w-4" />}
-                onClick={() => !USE_MOCKS && friendMutation.mutate(user.id)}
-              >
-                {friendSent ? 'Request Sent' : 'Add Friend'}
-              </Button>
-              {!USE_MOCKS && (
+          ) : (() => {
+            const isFriend = Boolean(
+              friendsQuery.data?.friends.some((f) => f.id === user.id),
+            );
+            const incomingReq = friendsQuery.data?.incomingRequests.find(
+              (r) => r.user.id === user.id,
+            );
+            const outgoingReq = friendsQuery.data?.outgoingRequests.find(
+              (r) => r.user.id === user.id,
+            );
+
+            return (
+              <>
+                {isFriend ? (
+                  <Button
+                    variant="secondary"
+                    disabled
+                    leftIcon={<UserCheck className="h-4 w-4 text-territory-player" />}
+                  >
+                    Friends
+                  </Button>
+                ) : incomingReq ? (
+                  <Button
+                    variant="primary"
+                    loading={acceptFriendMutation.isPending}
+                    leftIcon={<Check className="h-4 w-4" />}
+                    onClick={() => !USE_MOCKS && acceptFriendMutation.mutate(incomingReq.id)}
+                  >
+                    Accept Request
+                  </Button>
+                ) : (
+                  <Button
+                    variant="primary"
+                    disabled={friendSent || Boolean(outgoingReq)}
+                    loading={friendMutation.isPending}
+                    leftIcon={<UserPlus className="h-4 w-4" />}
+                    onClick={() => !USE_MOCKS && friendMutation.mutate(user.id)}
+                  >
+                    {friendSent || outgoingReq ? 'Request Sent' : 'Add Friend'}
+                  </Button>
+                )}
+                {!USE_MOCKS && (
+                  <Button
+                    variant="secondary"
+                    leftIcon={<Flag className="h-4 w-4" />}
+                    onClick={() => {
+                      setReportSent(false);
+                      setReportOpen(true);
+                    }}
+                  >
+                    Report
+                  </Button>
+                )}
                 <Button
-                  variant="secondary"
-                  leftIcon={<Flag className="h-4 w-4" />}
-                  onClick={() => {
-                    setReportSent(false);
-                    setReportOpen(true);
-                  }}
+                  variant="danger"
+                  loading={blockMutation.isPending}
+                  onClick={() => !USE_MOCKS && blockMutation.mutate(user.id)}
                 >
-                  Report
+                  Block
                 </Button>
-              )}
-              <Button
-                variant="danger"
-                loading={blockMutation.isPending}
-                onClick={() => !USE_MOCKS && blockMutation.mutate(user.id)}
-              >
-                Block
-              </Button>
-            </>
-          )}
+              </>
+            );
+          })()}
         </div>
       </div>
 

@@ -53,17 +53,27 @@ export function PlayersPage() {
   const friendsQuery = useQuery({
     queryKey: queryKeys.friends,
     enabled: !USE_MOCKS && tab === 'friends',
+    staleTime: 0,
+    refetchOnMount: 'always',
+    refetchOnWindowFocus: true,
+    refetchInterval: tab === 'friends' ? 8_000 : false,
     queryFn: () => apiClient.listFriends(),
   });
 
   const acceptMutation = useMutation({
     mutationFn: (id: string) => apiClient.acceptFriendRequest(id),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: queryKeys.friends }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.friends });
+      void queryClient.invalidateQueries({ queryKey: ['users'] });
+    },
   });
 
   const removeMutation = useMutation({
     mutationFn: (id: string) => apiClient.removeFriend(id),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: queryKeys.friends }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.friends });
+      void queryClient.invalidateQueries({ queryKey: ['users'] });
+    },
   });
 
   const filteredNearby = useMemo(() => {

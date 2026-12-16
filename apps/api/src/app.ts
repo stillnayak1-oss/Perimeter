@@ -171,7 +171,7 @@ export async function buildAppWithRuntime(options: BuildAppOptions = {}): Promis
     prisma,
     env.NODE_ENV === 'test' || !redis ? undefined : redis,
   );
-  const notificationsService = new NotificationsService(prisma, pushProvider);
+  const notificationsService = new NotificationsService(prisma, pushProvider, realtime);
   const activitiesService = new ActivitiesService(
     prisma,
     antiCheat,
@@ -208,6 +208,7 @@ export async function buildAppWithRuntime(options: BuildAppOptions = {}): Promis
       achievementsService,
       notificationsService,
       auditService,
+      realtime,
     },
     authHooks,
   );

@@ -60,6 +60,7 @@ export function SettingsPage() {
         URL.revokeObjectURL(url);
       }
       clearSession();
+      queryClient.clear();
       navigate('/login', { replace: true });
     },
   });
@@ -93,6 +94,7 @@ export function SettingsPage() {
       await apiClient.logout(refreshToken).catch(() => {});
     }
     clearSession();
+    queryClient.clear();
     navigate('/login', { replace: true });
   };
 

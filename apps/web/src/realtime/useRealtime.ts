@@ -101,6 +101,13 @@ export function useRealtime(): RealtimeState {
     socket.on('notification:new', (env: { eventId?: number }) => {
       trackId(env);
       void queryClient.invalidateQueries({ queryKey: queryKeys.notifications });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.friends });
+    });
+
+    socket.on('friends:updated', (env: { eventId?: number }) => {
+      trackId(env);
+      void queryClient.invalidateQueries({ queryKey: queryKeys.friends });
+      void queryClient.invalidateQueries({ queryKey: ['users'] });
     });
 
     return () => {
